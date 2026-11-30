@@ -1,0 +1,191 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+const String defaultSystemPrompt =
+    'You are a precise utility meter reading assistant. '
+    'You answer with a single JSON object and nothing else.';
+
+/// Elérhető helyettesítők: {{meter_name}}, {{meter_type}}, {{unit}},
+/// {{int_digits}}, {{dec_digits}}, {{last_value}}
+const String defaultUserPrompt = r'''
+Read the counter of the attached photo of a {{meter_type}} meter called "{{meter_name}}".
+The counter is a mechanical drum (odometer-style) counter with {{int_digits}} integer digits (usually black on white) followed by {{dec_digits}} decimal digits (usually red or on a different background). Unit: {{unit}}.
+
+Rules:
+- Read each drum from left to right.
+- If a drum is between two digits (rolling), use the right-hand neighbour drum as reference: if that drum shows 0 or 1, the left drum has just advanced, so take the higher digit; if it shows 8 or 9, take the lower digit.
+- For the rightmost drum that is mid-roll, take the lower digit.
+- Ignore serial numbers, barcodes and any other printed numbers on the meter.
+- The previous confirmed reading was {{last_value}}. Readings only increase. Use it only as a sanity check, never copy it.
+
+Answer ONLY with this JSON:
+{"integer_digits":"<exactly {{int_digits}} digits, use ? for an unreadable digit>","decimal_digits":"<exactly {{dec_digits}} digits, use ? for an unreadable digit>","confidence":<number between 0 and 1>,"note":"<short remark, empty if none>"}
+''';
+
+/// LCD / hétszegmenses kijelzős órákhoz (villanyóra, digitális vízóra) használt prompt.
+/// Elérhető helyettesítők ugyanazok, plusz {{register}}.
+const String defaultUserPromptLcd = r'''
+Read the value shown on the LCD / seven-segment display of the attached photo of a {{meter_type}} meter called "{{meter_name}}".
+The display shows {{int_digits}} integer digits and {{dec_digits}} decimal digits (a decimal point separates them). Unit: {{unit}}.
+Register to read: {{register}}.
+
+Rules:
+- Read the main large number on the display. If the display cycles through registers, use the one labelled with the register above (e.g. 1.8.0 = total active energy imported); if no register is specified, use the total import value.
+- Ignore the small register code (like 1.8.0, 1.8.1, 2.8.0), tariff markers (T1, T2), the unit text, the serial number, barcodes and any other printed numbers.
+- Leading zeros are part of the value. Seven-segment digits are easy to confuse: 1/7, 3/8, 5/6, 0/8.
+- The previous confirmed reading was {{last_value}}. Readings only increase. Use it only as a sanity check, never copy it.
+
+Answer ONLY with this JSON:
+{"integer_digits":"<exactly {{int_digits}} digits, use ? for an unreadable digit>","decimal_digits":"<exactly {{dec_digits}} digits, use ? for an unreadable digit>","confidence":<number between 0 and 1>,"note":"<short remark, empty if none>"}
+''';
+
+class AiProfile {
+  String id;
+  String name;
+  String baseUrl; // OpenAI-kompatibilis, pl. http://192.168.1.10:11434/v1
+  String apiKey;
+  String model;
+  bool jsonMode; // response_format: json_object
+
+  AiProfile({
+    required this.id,
+    required this.name,
+    required this.baseUrl,
+    this.apiKey = '',
+    required this.model,
+    this.jsonMode = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'baseUrl': baseUrl,
+        'apiKey': apiKey,
+        'model': model,
+        'jsonMode': jsonMode,
+      };
+
+  factory AiProfile.fromJson(Map<String, dynamic> j) => AiProfile(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        baseUrl: j['baseUrl'] as String,
+        apiKey: (j['apiKey'] as String?) ?? '',
+        model: j['model'] as String,
+        jsonMode: (j['jsonMode'] as bool?) ?? false,
+      );
+}
+
+class Settings {
+  List<AiProfile> profiles;
+  String? activeId;
+  String systemPrompt;
+  String userPrompt;
+  String userPromptLcd;
+  int timeoutSec;
+  bool autoProcess;
+  double matchThreshold;
+  bool aiUseCrop; // az AI-nak a kivágott számsort küldjük (nem a teljes képet)
+
+  // Megjelenés
+  String themeMode; // system | light | dark
+  int paletteIndex;
+  bool amoled;
+
+  // A kameranézet keretének utolsó helyzete (a nézet méretéhez viszonyított törtek)
+  double frameCx;
+  double frameCy;
+  double frameW;
+
+  Settings({
+    required this.profiles,
+    this.activeId,
+    this.systemPrompt = defaultSystemPrompt,
+    this.userPrompt = defaultUserPrompt,
+    this.userPromptLcd = defaultUserPromptLcd,
+    this.timeoutSec = 120,
+    this.autoProcess = false,
+    this.matchThreshold = 0.78,
+    this.aiUseCrop = true,
+    this.themeMode = 'system',
+    this.paletteIndex = 0,
+    this.amoled = false,
+    this.frameCx = 0.5,
+    this.frameCy = 0.5,
+    this.frameW = 0.88,
+  });
+
+  AiProfile? get active {
+    for (final p in profiles) {
+      if (p.id == activeId) return p;
+    }
+    return profiles.isEmpty ? null : profiles.first;
+  }
+
+  static Settings defaults() => Settings(
+        profiles: [
+          AiProfile(
+            id: 'local',
+            name: 'Helyi Ollama',
+            baseUrl: 'http://192.168.1.10:11434/v1',
+            model: 'qwen2.5vl:7b',
+          ),
+        ],
+        activeId: 'local',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'profiles': profiles.map((p) => p.toJson()).toList(),
+        'activeId': activeId,
+        'systemPrompt': systemPrompt,
+        'userPrompt': userPrompt,
+        'userPromptLcd': userPromptLcd,
+        'timeoutSec': timeoutSec,
+        'autoAiVerify': autoProcess,
+        'matchThreshold': matchThreshold,
+        'aiUseCrop': aiUseCrop,
+        'themeMode': themeMode,
+        'paletteIndex': paletteIndex,
+        'amoled': amoled,
+        'frameCx': frameCx,
+        'frameCy': frameCy,
+        'frameW': frameW,
+      };
+
+  factory Settings.fromJson(Map<String, dynamic> j) => Settings(
+        profiles: ((j['profiles'] as List?) ?? [])
+            .map((e) => AiProfile.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        activeId: j['activeId'] as String?,
+        systemPrompt: (j['systemPrompt'] as String?) ?? defaultSystemPrompt,
+        userPrompt: (j['userPrompt'] as String?) ?? defaultUserPrompt,
+        userPromptLcd: (j['userPromptLcd'] as String?) ?? defaultUserPromptLcd,
+        timeoutSec: (j['timeoutSec'] as int?) ?? 120,
+        // Új kulcs: a korábbi, alapból bekapcsolt automatikus feldolgozás értékét nem örökli.
+        autoProcess: (j['autoAiVerify'] as bool?) ?? false,
+        matchThreshold: (j['matchThreshold'] as num?)?.toDouble() ?? 0.78,
+        aiUseCrop: (j['aiUseCrop'] as bool?) ?? true,
+        themeMode: (j['themeMode'] as String?) ?? 'system',
+        paletteIndex: (j['paletteIndex'] as int?) ?? 0,
+        amoled: (j['amoled'] as bool?) ?? false,
+        frameCx: (j['frameCx'] as num?)?.toDouble() ?? 0.5,
+        frameCy: (j['frameCy'] as num?)?.toDouble() ?? 0.5,
+        frameW: (j['frameW'] as num?)?.toDouble() ?? 0.88,
+      );
+
+  static Future<Settings> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final s = prefs.getString('settings');
+    if (s == null) return Settings.defaults();
+    try {
+      return Settings.fromJson(jsonDecode(s) as Map<String, dynamic>);
+    } catch (_) {
+      return Settings.defaults();
+    }
+  }
+
+  Future<void> save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('settings', jsonEncode(toJson()));
+  }
+}

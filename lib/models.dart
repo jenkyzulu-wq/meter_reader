@@ -1,0 +1,259 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart' show IconData, Icons;
+
+class Meter {
+  int? id;
+  String name;
+  String type; // 'gas' | 'water' | 'electric'
+  String display; // 'drum' (gördülő számjegyek) | 'lcd' (LCD / hétszegmenses kijelző)
+  String? register; // LCD-n megjelenő regiszter, pl. 1.8.0 (villanyóra)
+  String unit;
+  String? barcode;
+  int intDigits; // fekete (egész) számjegyek száma
+  int decDigits; // piros (tizedes) számjegyek száma
+  String? serialNumber; // gyári szám
+  String? location; // hol van az óra
+  String? provider; // szolgáltató
+  DateTime? installedAt; // üzembe helyezés
+  DateTime? calibrationDue; // hitelesítés lejárata
+  String? notes;
+
+  // Elszámolás
+  double? unitPrice; // egységár (Ft / mértékegység)
+  double? monthlyFlat; // havi átalány (Ft / hó)
+  DateTime? billingDate; // fordulónap: egy elszámolási időszak kezdete
+  int periodMonths; // az elszámolási időszak hossza hónapban (12 = éves)
+  double? billingStartValue; // mérőállás a fordulónapon (opcionális)
+
+  Meter({
+    this.id,
+    required this.name,
+    this.type = 'gas',
+    this.display = 'drum',
+    this.register,
+    this.unit = 'm³',
+    this.barcode,
+    this.intDigits = 5,
+    this.decDigits = 3,
+    this.serialNumber,
+    this.location,
+    this.provider,
+    this.installedAt,
+    this.calibrationDue,
+    this.notes,
+    this.unitPrice,
+    this.monthlyFlat,
+    this.billingDate,
+    this.periodMonths = 12,
+    this.billingStartValue,
+  });
+
+  bool get isLcd => display == 'lcd';
+
+  String get typeLabel => typeLabelOf(type);
+
+  IconData get typeIcon => typeIconOf(type);
+
+  static String typeLabelOf(String type) => switch (type) {
+        'gas' => 'Gáz',
+        'electric' => 'Villany',
+        _ => 'Víz',
+      };
+
+  static IconData typeIconOf(String type) => switch (type) {
+        'gas' => Icons.local_fire_department,
+        'electric' => Icons.bolt,
+        _ => Icons.water_drop,
+      };
+
+  /// Az angol név az AI promptnak.
+  String get typeEnglish => switch (type) {
+        'gas' => 'gas',
+        'electric' => 'electricity',
+        _ => 'water',
+      };
+
+  /// Alapértelmezett mértékegység egy típushoz.
+  static String defaultUnit(String type) => type == 'electric' ? 'kWh' : 'm³';
+
+  Map<String, Object?> toMap() => {
+        'id': id,
+        'name': name,
+        'type': type,
+        'display': display,
+        'register': register,
+        'unit': unit,
+        'barcode': barcode,
+        'int_digits': intDigits,
+        'dec_digits': decDigits,
+        'serial_number': serialNumber,
+        'location': location,
+        'provider': provider,
+        'installed_at': installedAt?.millisecondsSinceEpoch,
+        'calibration_due': calibrationDue?.millisecondsSinceEpoch,
+        'notes': notes,
+        'unit_price': unitPrice,
+        'monthly_flat': monthlyFlat,
+        'billing_date': billingDate?.millisecondsSinceEpoch,
+        'period_months': periodMonths,
+        'billing_start_value': billingStartValue,
+      };
+
+  factory Meter.fromMap(Map<String, Object?> m) => Meter(
+        id: m['id'] as int?,
+        name: m['name'] as String,
+        type: m['type'] as String,
+        display: (m['display'] as String?) ?? 'drum',
+        register: m['register'] as String?,
+        unit: m['unit'] as String,
+        barcode: m['barcode'] as String?,
+        intDigits: m['int_digits'] as int,
+        decDigits: m['dec_digits'] as int,
+        serialNumber: m['serial_number'] as String?,
+        location: m['location'] as String?,
+        provider: m['provider'] as String?,
+        installedAt: _dt(m['installed_at']),
+        calibrationDue: _dt(m['calibration_due']),
+        notes: m['notes'] as String?,
+        unitPrice: (m['unit_price'] as num?)?.toDouble(),
+        monthlyFlat: (m['monthly_flat'] as num?)?.toDouble(),
+        billingDate: _dt(m['billing_date']),
+        periodMonths: (m['period_months'] as int?) ?? 12,
+        billingStartValue: (m['billing_start_value'] as num?)?.toDouble(),
+      );
+
+  /// Az érték szétbontása egész és tizedes számjegyekre (fix hosszal).
+  ({String integer, String decimal}) splitDigits(double v) {
+    final s = v.toStringAsFixed(decDigits);
+    final parts = s.split('.');
+    final i = parts[0].padLeft(intDigits, '0');
+    final d = parts.length > 1 ? parts[1] : '';
+    return (integer: i, decimal: d);
+  }
+
+  /// Számjegyekből érték.
+  double fromDigits(String integer, String decimal) {
+    final i = int.parse(integer);
+    if (decimal.isEmpty) return i.toDouble();
+    return i + int.parse(decimal) / pow(10, decimal.length);
+  }
+
+  String format(double v) => v.toStringAsFixed(decDigits).replaceAll('.', ',');
+}
+
+DateTime? _dt(Object? v) =>
+    v == null ? null : DateTime.fromMillisecondsSinceEpoch(v as int);
+
+/// Képi azonosításhoz használt referencia. Ha `path` meg van adva, a felhasználó
+/// által felvett (látható, törölhető) referencia fotó; ha null, a jóváhagyott
+/// mérésekből automatikusan tanult ujjlenyomat.
+class MeterRef {
+  final int id;
+  final int meterId;
+  final String hash;
+  final String? path;
+  MeterRef({required this.id, required this.meterId, required this.hash, this.path});
+}
+
+class Reading {
+  int? id;
+  int? meterId;
+  String imagePath;
+  DateTime takenAt;
+
+  // Helyi (gyors, offline) felismerés
+  double? localValue;
+  String? localRaw;
+
+  // AI felismerés
+  double? aiValue;
+  String? aiRaw;
+  String aiStatus; // none | pending | done | error
+  String? aiError;
+  int aiAttempts;
+
+  // Jóváhagyott érték
+  bool confirmed;
+  double? value;
+
+  // Azonosítás
+  String? barcode;
+  String? matchMethod; // barcode | image | manual
+  double? matchScore;
+  String? imgHash;
+  String? note;
+
+  // Kivágott számsor (a kameranézet keretéből) és a teljes kép OCR szövege
+  String? cropPath;
+  String? ocrText;
+
+  Reading({
+    this.id,
+    this.meterId,
+    required this.imagePath,
+    required this.takenAt,
+    this.localValue,
+    this.localRaw,
+    this.aiValue,
+    this.aiRaw,
+    this.aiStatus = 'none',
+    this.aiError,
+    this.aiAttempts = 0,
+    this.confirmed = false,
+    this.value,
+    this.barcode,
+    this.matchMethod,
+    this.matchScore,
+    this.imgHash,
+    this.note,
+    this.cropPath,
+    this.ocrText,
+  });
+
+  Map<String, Object?> toMap() => {
+        'id': id,
+        'meter_id': meterId,
+        'image_path': imagePath,
+        'taken_at': takenAt.millisecondsSinceEpoch,
+        'local_value': localValue,
+        'local_raw': localRaw,
+        'ai_value': aiValue,
+        'ai_raw': aiRaw,
+        'ai_status': aiStatus,
+        'ai_error': aiError,
+        'ai_attempts': aiAttempts,
+        'confirmed': confirmed ? 1 : 0,
+        'value': value,
+        'barcode': barcode,
+        'match_method': matchMethod,
+        'match_score': matchScore,
+        'img_hash': imgHash,
+        'note': note,
+        'crop_path': cropPath,
+        'ocr_text': ocrText,
+      };
+
+  factory Reading.fromMap(Map<String, Object?> m) => Reading(
+        id: m['id'] as int?,
+        meterId: m['meter_id'] as int?,
+        imagePath: m['image_path'] as String,
+        takenAt: DateTime.fromMillisecondsSinceEpoch(m['taken_at'] as int),
+        localValue: (m['local_value'] as num?)?.toDouble(),
+        localRaw: m['local_raw'] as String?,
+        aiValue: (m['ai_value'] as num?)?.toDouble(),
+        aiRaw: m['ai_raw'] as String?,
+        aiStatus: m['ai_status'] as String,
+        aiError: m['ai_error'] as String?,
+        aiAttempts: m['ai_attempts'] as int,
+        confirmed: (m['confirmed'] as int) == 1,
+        value: (m['value'] as num?)?.toDouble(),
+        barcode: m['barcode'] as String?,
+        matchMethod: m['match_method'] as String?,
+        matchScore: (m['match_score'] as num?)?.toDouble(),
+        imgHash: m['img_hash'] as String?,
+        note: m['note'] as String?,
+        cropPath: m['crop_path'] as String?,
+        ocrText: m['ocr_text'] as String?,
+      );
+}

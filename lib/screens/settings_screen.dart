@@ -1,0 +1,377 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
+import '../services/ai_service.dart';
+import '../settings.dart';
+import '../theme.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final TextEditingController _system;
+  late final TextEditingController _user;
+  late final TextEditingController _userLcd;
+  late final TextEditingController _timeout;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = context.read<AppState>().settings;
+    _system = TextEditingController(text: s.systemPrompt);
+    _user = TextEditingController(text: s.userPrompt);
+    _userLcd = TextEditingController(text: s.userPromptLcd);
+    _timeout = TextEditingController(text: '${s.timeoutSec}');
+  }
+
+  @override
+  void dispose() {
+    _system.dispose();
+    _user.dispose();
+    _userLcd.dispose();
+    _timeout.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(AppState app) async {
+    app.settings.systemPrompt = _system.text;
+    app.settings.userPrompt = _user.text;
+    app.settings.userPromptLcd = _userLcd.text;
+    app.settings.timeoutSec = (int.tryParse(_timeout.text) ?? 120).clamp(5, 900).toInt();
+    await app.saveSettings();
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Beállítások mentve')));
+    }
+  }
+
+  Future<void> _editProfile(AppState app, AiProfile? existing) async {
+    final p = existing ??
+        AiProfile(
+          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          name: '',
+          baseUrl: 'http://',
+          model: '',
+        );
+    final name = TextEditingController(text: p.name);
+    final url = TextEditingController(text: p.baseUrl);
+    final key = TextEditingController(text: p.apiKey);
+    final model = TextEditingController(text: p.model);
+    var jsonMode = p.jsonMode;
+    String? testResult;
+    var testing = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text(existing == null ? 'Új AI végpont' : 'AI végpont szerkesztése'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                    controller: name,
+                    decoration: const InputDecoration(labelText: 'Név')),
+                TextField(
+                  controller: url,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Alap URL (OpenAI-kompatibilis)',
+                    helperText: 'pl. http://192.168.1.10:11434/v1',
+                    helperMaxLines: 2,
+                  ),
+                ),
+                TextField(
+                    controller: key,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'API kulcs (opcionális)')),
+                TextField(
+                  controller: model,
+                  decoration: const InputDecoration(
+                      labelText: 'Modell', helperText: 'pl. qwen2.5vl:7b, gpt-4o-mini'),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('JSON mód (response_format)'),
+                  value: jsonMode,
+                  onChanged: (v) => setD(() => jsonMode = v),
+                ),
+                if (testing) const LinearProgressIndicator(),
+                if (testResult != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(testResult!),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                final tmp = AiProfile(
+                    id: p.id,
+                    name: name.text,
+                    baseUrl: url.text,
+                    apiKey: key.text,
+                    model: model.text);
+                setD(() {
+                  testing = true;
+                  testResult = null;
+                });
+                try {
+                  final r = await AiService.test(tmp);
+                  setD(() => testResult = r);
+                } catch (e) {
+                  setD(() => testResult = 'Hiba: $e');
+                } finally {
+                  setD(() => testing = false);
+                }
+              },
+              child: const Text('Teszt'),
+            ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Mégsem')),
+            FilledButton(
+              onPressed: () async {
+                p.name = name.text.trim().isEmpty ? 'Végpont' : name.text.trim();
+                p.baseUrl = url.text.trim();
+                p.apiKey = key.text.trim();
+                p.model = model.text.trim();
+                p.jsonMode = jsonMode;
+                if (existing == null) {
+                  app.settings.profiles.add(p);
+                  app.settings.activeId ??= p.id;
+                }
+                await app.saveSettings();
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Mentés'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final s = app.settings;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Beállítások'),
+        actions: [
+          TextButton(onPressed: () => _save(app), child: const Text('Mentés')),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text('Megjelenés', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 12),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(
+                  value: 'system', label: Text('Rendszer'), icon: Icon(Icons.brightness_auto)),
+              ButtonSegment(
+                  value: 'light', label: Text('Világos'), icon: Icon(Icons.light_mode)),
+              ButtonSegment(value: 'dark', label: Text('Sötét'), icon: Icon(Icons.dark_mode)),
+            ],
+            selected: {s.themeMode},
+            onSelectionChanged: (v) {
+              s.themeMode = v.first;
+              app.saveSettings();
+            },
+          ),
+          const SizedBox(height: 16),
+          Text('Színvilág', style: Theme.of(context).textTheme.bodyMedium),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 14,
+            runSpacing: 14,
+            children: [
+              for (var i = 0; i < kPalettes.length; i++)
+                PaletteSwatch(
+                  color: kPalettes[i].color,
+                  name: kPalettes[i].name,
+                  selected: s.paletteIndex == i,
+                  onTap: () {
+                    s.paletteIndex = i;
+                    app.saveSettings();
+                  },
+                ),
+            ],
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Valódi fekete (AMOLED) sötét módban'),
+            value: s.amoled,
+            onChanged: (v) {
+              s.amoled = v;
+              app.saveSettings();
+            },
+          ),
+          const Divider(height: 32),
+          Text('AI végpontok', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          const Text(
+            'Bármilyen OpenAI-kompatibilis szerver használható (helyi Ollama, LM Studio, '
+            'vLLM, vagy külső szolgáltató). A kiválasztott végpontot használja az app.',
+          ),
+          RadioGroup<String>(
+            groupValue: s.activeId,
+            onChanged: (v) {
+              s.activeId = v;
+              app.saveSettings();
+            },
+            child: Column(
+              children: [
+                for (final p in s.profiles)
+                  RadioListTile<String>(
+                    value: p.id,
+                    title: Text(p.name),
+                    subtitle: Text('${p.model} • ${p.baseUrl}'),
+                    secondary: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                            icon: const Icon(Icons.edit),
+                            onPressed: () => _editProfile(app, p)),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () {
+                            s.profiles.remove(p);
+                            if (s.activeId == p.id) {
+                              s.activeId = s.profiles.isEmpty ? null : s.profiles.first.id;
+                            }
+                            app.saveSettings();
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.add),
+              label: const Text('Új végpont'),
+              onPressed: () => _editProfile(app, null),
+            ),
+          ),
+          const Divider(height: 32),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Automatikus AI ellenőrzés'),
+            subtitle: const Text(
+                'Alapból kikapcsolva: az AI-t a leolvasás képernyőn az AI gombbal hívhatod meg, '
+                'csak ha kéred. Bekapcsolva minden új képet automatikusan ellenőriz.'),
+            value: s.autoProcess,
+            onChanged: (v) {
+              s.autoProcess = v;
+              app.saveSettings();
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Az AI-nak csak a kivágott számsort küldje'),
+            subtitle: const Text(
+                'Kevesebb adat, gyorsabb és pontosabb. Kikapcsolva a teljes képet küldi.'),
+            value: s.aiUseCrop,
+            onChanged: (v) {
+              s.aiUseCrop = v;
+              app.saveSettings();
+            },
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _timeout,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+                labelText: 'AI időtúllépés (másodperc)', ),
+          ),
+          const SizedBox(height: 16),
+          Text('Óra azonosítás – képi hasonlóság küszöbe: ${(s.matchThreshold * 100).round()}%'),
+          Slider(
+            min: 0.6,
+            max: 0.95,
+            divisions: 35,
+            value: s.matchThreshold.clamp(0.6, 0.95).toDouble(),
+            onChanged: (v) => setState(() => s.matchThreshold = v),
+            onChangeEnd: (_) => app.saveSettings(),
+          ),
+          const Text(
+            'Vonalkód esetén az azonosítás mindig pontos. Vonalkód nélkül a kép '
+            'hasonlóságát hasonlítja a korábbi jóváhagyott fotókhoz; ha bizonytalan, '
+            'megkérdezi.',
+          ),
+          const Divider(height: 32),
+          Text('Prompt', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          const Text(
+            'Helyettesítők: {{meter_name}}, {{meter_type}}, {{unit}}, {{int_digits}}, '
+            '{{dec_digits}}, {{last_value}}, {{register}}. A válasznak JSON-nak kell lennie '
+            '(integer_digits, decimal_digits, confidence, note).',
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _system,
+            maxLines: 3,
+            decoration: const InputDecoration(
+                labelText: 'System prompt', ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _user,
+            maxLines: 16,
+            style: const TextStyle(fontSize: 13),
+            decoration: const InputDecoration(
+                labelText: 'Felhasználói prompt (gördülő számjegyes óra)', ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _userLcd,
+            maxLines: 14,
+            style: const TextStyle(fontSize: 13),
+            decoration: const InputDecoration(
+                labelText: 'Felhasználói prompt (LCD kijelzős óra)', ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => setState(() {
+                _system.text = defaultSystemPrompt;
+                _user.text = defaultUserPrompt;
+                _userLcd.text = defaultUserPromptLcd;
+              }),
+              child: const Text('Alapértelmezett prompt visszaállítása'),
+            ),
+          ),
+          const Divider(height: 32),
+          Text('Finomhangolás', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          const Text(
+            'A jóváhagyott mérésekből (fotó + végleges érték) betanító adathalmazt '
+            'exportálhatsz JSONL formátumban, amivel egy látó modell finomhangolható. '
+            'A finomhangolt modellt utána csak add meg a végpontnál.',
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.ios_share),
+            label: const Text('Adathalmaz exportálása'),
+            onPressed: () => app.exportDataset(),
+          ),
+          const SizedBox(height: 32),
+        ],
+      ),
+    );
+  }
+}

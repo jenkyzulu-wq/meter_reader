@@ -1,0 +1,596 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
+import '../models.dart';
+import '../services/serial_finder.dart';
+import '../widgets/odometer.dart';
+import 'home_screen.dart' show dateTimeFmt;
+import 'meter_edit_screen.dart';
+
+/// Egy leolvasás ellenőrzése: egy képernyőre kifér, görgetés nélkül.
+/// A kép tölti ki a maradék helyet; az AI csak a gomb megnyomására fut.
+class ReviewScreen extends StatefulWidget {
+  final int readingId;
+  const ReviewScreen({super.key, required this.readingId});
+
+  @override
+  State<ReviewScreen> createState() => _ReviewScreenState();
+}
+
+class _ReviewScreenState extends State<ReviewScreen> {
+  final _ctrl = TextEditingController();
+  bool _touched = false;
+
+  /// Ennyi magasság alatt (pl. fekvő tájolás) a tartalom görgethető lesz.
+  static const double _minFitHeight = 600;
+  static const double _eps = 1e-6;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _setText(String t) {
+    _touched = true;
+    _ctrl.text = t;
+  }
+
+  double? _parse() => double.tryParse(_ctrl.text.trim().replaceAll(',', '.'));
+
+  String _inputFmt(double v, Meter? m) => v.toStringAsFixed(m?.decDigits ?? 3);
+
+  Future<void> _typeValue(Meter? m) async {
+    final c = TextEditingController(text: _ctrl.text);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Érték beírása'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: m == null ? 'Mérőállás' : 'Mérőállás (${m.unit})'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Mégsem')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('OK')),
+        ],
+      ),
+    );
+    final text = c.text.trim().replaceAll(',', '.');
+    c.dispose();
+    if (ok == true && double.tryParse(text) != null) _setText(text);
+  }
+
+  Future<void> _save(AppState app, Reading r) async {
+    final v = _parse();
+    if (v == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Adj meg egy érvényes számot')));
+      return;
+    }
+    if (r.meterId == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Válaszd ki, melyik óra ez')));
+      return;
+    }
+    final prev = app.lastConfirmed(r.meterId, before: r.takenAt, excludeId: r.id);
+    if (prev != null && v < prev.value!) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Kisebb, mint az előző'),
+          content: Text(
+              'Az előző jóváhagyott érték ${prev.value}, az újonnan megadott $v kisebb. '
+              'Biztosan ezt mented?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Mégsem')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Mentés')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    await app.confirm(r, v);
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _delete(AppState app, Reading r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Törlöd a mérést?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Mégsem')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Törlés')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await app.deleteReading(r);
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _newMeter(AppState app, Reading r, {String? serial}) async {
+    final id = await Navigator.push<int>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MeterEditScreen(initialBarcode: r.barcode, initialSerial: serial),
+      ),
+    );
+    if (id != null) {
+      _touched = false;
+      _ctrl.clear();
+      await app.assignMeter(r, id);
+    }
+  }
+
+  void _showImage(String path) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(),
+          body: InteractiveViewer(maxScale: 8, child: Center(child: Image.file(File(path)))),
+        ),
+      ),
+    );
+  }
+
+  Widget _imageTile(String path, String label, {double? height}) {
+    return GestureDetector(
+      onTap: () => _showImage(path),
+      child: Stack(
+        fit: height == null ? StackFit.expand : StackFit.loose,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox(
+              width: double.infinity,
+              height: height,
+              child: Image.file(File(path), fit: BoxFit.cover),
+            ),
+          ),
+          Positioned(
+            left: 8,
+            top: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 11)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A képek: fent a kivágott számsor (ha van), alatta a teljes kép a maradék helyen.
+  Widget _imageArea(Reading r) {
+    return Column(
+      children: [
+        if (r.cropPath != null) ...[
+          _imageTile(r.cropPath!, 'Kivágott számsor', height: 72),
+          const SizedBox(height: 6),
+        ],
+        Expanded(child: _imageTile(r.imagePath, 'Teljes kép')),
+      ],
+    );
+  }
+
+  /// Az AI gomb állapotai: nincs futtatva / fut / megerősítette (pipa) / eltér / hiba.
+  Widget _aiButton(AppState app, Reading r, double? current) {
+    final scheme = Theme.of(context).colorScheme;
+    final canRun = r.meterId != null && app.settings.active != null;
+
+    switch (r.aiStatus) {
+      case 'pending':
+        return Semantics(
+          label: 'AI ellenőrzés folyamatban',
+          child: const SizedBox(
+            width: 48,
+            height: 48,
+            child: Padding(
+              padding: EdgeInsets.all(13),
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+          ),
+        );
+      case 'done':
+        if (r.aiValue == null) {
+          return IconButton.filledTonal(
+            tooltip: 'Az AI nem tudta kiolvasni, újra',
+            icon: const Icon(Icons.help_outline),
+            onPressed: canRun ? () => app.requestAi(r) : null,
+          );
+        }
+        final agree = current != null && (r.aiValue! - current).abs() < _eps;
+        if (agree) {
+          return IconButton.filled(
+            tooltip: 'Az AI megerősítette az értéket',
+            style: IconButton.styleFrom(
+              backgroundColor: scheme.tertiary,
+              foregroundColor: scheme.onTertiary,
+            ),
+            icon: const Icon(Icons.check),
+            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Az AI megerősítette az értéket')),
+            ),
+          );
+        }
+        return IconButton.filledTonal(
+          tooltip: 'Az AI eltérő értéket olvasott, újra',
+          style: IconButton.styleFrom(
+            backgroundColor: scheme.errorContainer,
+            foregroundColor: scheme.onErrorContainer,
+          ),
+          icon: const Icon(Icons.priority_high),
+          onPressed: canRun ? () => app.requestAi(r) : null,
+        );
+      case 'error':
+        return IconButton.outlined(
+          tooltip: 'AI hiba, újra',
+          color: scheme.error,
+          icon: const Icon(Icons.refresh),
+          onPressed: canRun ? () => app.requestAi(r) : null,
+        );
+      default:
+        return IconButton.outlined(
+          tooltip: app.settings.active == null
+              ? 'Nincs AI végpont beállítva'
+              : (r.meterId == null ? 'Előbb válaszd ki az órát' : 'AI ellenőrzés'),
+          icon: const Icon(Icons.auto_awesome),
+          onPressed: canRun ? () => app.requestAi(r) : null,
+        );
+    }
+  }
+
+  /// Csak akkor látszik, ha az AI eltérő értéket olvasott, vagy hiba történt.
+  Widget? _aiDetail(AppState app, Reading r, Meter? meter, double? current) {
+    final scheme = Theme.of(context).colorScheme;
+    if (r.aiStatus == 'error') {
+      return Text(
+        'AI hiba: ${r.aiError ?? ''}',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: scheme.error, fontSize: 12),
+      );
+    }
+    if (r.aiStatus != 'done') return null;
+    if (r.aiValue == null) {
+      return Text(
+        'Az AI nem tudta kiolvasni${r.aiError != null ? ': ${r.aiError}' : ''}',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12),
+      );
+    }
+    final agree = current != null && (r.aiValue! - current).abs() < _eps;
+    if (agree) return null;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.auto_awesome, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Az AI szerint', style: Theme.of(context).textTheme.bodySmall),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: OdometerView(
+                    value: r.aiValue,
+                    intDigits: meter?.intDigits ?? 5,
+                    decDigits: meter?.decDigits ?? 3,
+                    lcd: meter?.isLcd ?? false,
+                    size: 26,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          FilledButton.tonal(
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+            onPressed: () => _setText(_inputFmt(r.aiValue!, meter)),
+            child: const Text('Használ'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final r = app.readingById(widget.readingId);
+    if (r == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('A mérés nem található')),
+      );
+    }
+    final meter = app.meterById(r.meterId);
+    final scheme = Theme.of(context).colorScheme;
+
+    // Előtöltés: a telefonos érték (ha nincs, az AI-é). A felhasználó átírhatja.
+    final suggestion = r.confirmed ? r.value : (r.localValue ?? r.aiValue);
+    if (!_touched && _ctrl.text.isEmpty && suggestion != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_touched && _ctrl.text.isEmpty) {
+          _ctrl.text = _inputFmt(suggestion, meter);
+        }
+      });
+    }
+
+    // Gyári szám javaslatok az OCR szövegből (csak ha az órának még nincs gyári száma)
+    final hasSerial = meter?.serialNumber != null && meter!.serialNumber!.trim().isNotEmpty;
+    final serialCands = (r.ocrText == null || r.ocrText!.isEmpty || hasSerial)
+        ? const <String>[]
+        : SerialFinder.candidates(r.ocrText!, exclude: [
+            if (r.localRaw != null) r.localRaw!,
+            if (r.barcode != null) r.barcode!,
+          ]);
+
+    final matchText = switch (r.matchMethod) {
+      'barcode' => 'Azonosítva vonalkód alapján',
+      'serial' => 'Azonosítva a gyári szám alapján',
+      'image' => 'Azonosítva képi hasonlóság alapján (${((r.matchScore ?? 0) * 100).round()}%)',
+      'manual' => 'Kézzel kiválasztva',
+      _ => null,
+    };
+
+    final controls = <Widget>[
+      // --- Óra kiválasztása ---
+      Row(
+        children: [
+          Expanded(
+            child: DropdownButtonFormField<int?>(
+              value: meter?.id,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: 'Óra',
+                helperText: matchText,
+                isDense: true,
+              ),
+              items: [
+                const DropdownMenuItem<int?>(value: null, child: Text('— nincs kiválasztva —')),
+                for (final m in app.meters)
+                  DropdownMenuItem<int?>(
+                    value: m.id,
+                    child: Text('${m.name} (${m.typeLabel})', overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (v) async {
+                _touched = false;
+                _ctrl.clear();
+                await app.assignMeter(r, v);
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filledTonal(
+            tooltip: 'Új óra',
+            icon: const Icon(Icons.add),
+            onPressed: () =>
+                _newMeter(app, r, serial: serialCands.isEmpty ? null : serialCands.first),
+          ),
+        ],
+      ),
+
+      if (r.barcode != null && meter != null && meter.barcode != r.barcode)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(Icons.qr_code, size: 18),
+            label: Text('Vonalkód (${r.barcode}) hozzárendelése', overflow: TextOverflow.ellipsis),
+            onPressed: () => app.assignBarcodeToMeter(meter, r.barcode!),
+          ),
+        ),
+
+      // --- Gyári szám javaslatok: egy sor, vízszintesen görgethető ---
+      if (serialCands.isNotEmpty)
+        SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: Text('Gyári szám?', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+              for (final c in serialCands)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.tag, size: 16),
+                    label: Text(c),
+                    onPressed: () async {
+                      if (meter != null) {
+                        await app.assignSerialToMeter(meter, c);
+                      } else {
+                        await _newMeter(app, r, serial: c);
+                      }
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+
+      // --- Mért (offline) érték + AI gomb ---
+      ListenableBuilder(
+        listenable: _ctrl,
+        builder: (ctx, _) {
+          final current = _parse() ?? r.localValue;
+          final detail = _aiDetail(app, r, meter, current);
+          return Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.phone_android),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Mért érték (telefon, offline)',
+                              style: Theme.of(context).textTheme.bodySmall),
+                          const SizedBox(height: 2),
+                          if (r.localValue != null)
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: OdometerView(
+                                value: r.localValue,
+                                intDigits: meter?.intDigits ?? 5,
+                                decDigits: meter?.decDigits ?? 3,
+                                lcd: meter?.isLcd ?? false,
+                                size: 30,
+                              ),
+                            )
+                          else
+                            Text(
+                              meter == null
+                                  ? 'Válaszd ki az órát'
+                                  : 'Nem sikerült leolvasni, állítsd be lent',
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _aiButton(app, r, current),
+                  ],
+                ),
+              ),
+              if (detail != null) ...[const SizedBox(height: 6), detail],
+            ],
+          );
+        },
+      ),
+
+      // --- Végleges érték ---
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Végleges érték${meter != null ? ' (${meter.unit})' : ''}',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Beírás számokkal',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.keyboard),
+            onPressed: () => _typeValue(meter),
+          ),
+        ],
+      ),
+      if (meter != null)
+        ListenableBuilder(
+          listenable: _ctrl,
+          builder: (ctx, _) {
+            final d = meter.splitDigits(_parse() ?? 0);
+            return OdometerInput(
+              digits: d.integer + d.decimal,
+              decDigits: meter.decDigits,
+              onChanged: (s) {
+                final cut = s.length - meter.decDigits;
+                final nv = meter.fromDigits(s.substring(0, cut), s.substring(cut));
+                _setText(nv.toStringAsFixed(meter.decDigits));
+              },
+            );
+          },
+        )
+      else
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: Text('Válaszd ki az órát a számláló szerkesztéséhez.'),
+        ),
+      FilledButton.icon(
+        icon: const Icon(Icons.check),
+        label: Text(r.confirmed ? 'Módosítás mentése' : 'Jóváhagyás és mentés'),
+        onPressed: () => _save(app, r),
+      ),
+    ];
+
+    // Szóközök a vezérlők között
+    final spaced = <Widget>[];
+    for (var i = 0; i < controls.length; i++) {
+      if (i > 0) spaced.add(const SizedBox(height: 8));
+      spaced.add(controls[i]);
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Leolvasás'),
+            Text(dateTimeFmt.format(r.takenAt), style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Törlés',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _delete(app, r),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, cons) {
+            const pad = EdgeInsets.fromLTRB(16, 4, 16, 12);
+            if (cons.maxHeight >= _minFitHeight) {
+              // Egy képernyő: a kép kitölti a maradék helyet.
+              return Padding(
+                padding: pad,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: _imageArea(r)),
+                    const SizedBox(height: 8),
+                    ...spaced,
+                  ],
+                ),
+              );
+            }
+            // Nagyon alacsony nézet (pl. fekvő tájolás): görgethető.
+            return ListView(
+              padding: pad,
+              children: [
+                SizedBox(height: 160, child: _imageArea(r)),
+                const SizedBox(height: 8),
+                ...spaced,
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
