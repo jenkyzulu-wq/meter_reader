@@ -1,0 +1,144 @@
+# Óraleolvasó (Flutter)
+
+Gáz- és vízóra leolvasó: fénykép → óra azonosítása (vonalkód / képi hasonlóság) →
+gyors telefonos felismerés (offline) → AI felismerés egy szabadon beállítható végponton →
+jóváhagyás → helyi SQLite adatbázis, grafikonok, statisztika.
+
+## Gyors indítás Windowson
+
+Dupla kattintás a `setup_and_build.bat` fájlra: telepíti a Git-et, a JDK 17-et, a Flutter SDK-t (`C:\Claude\tools`) és az Android SDK-t, legenerálja az `android/` mappát, beállítja a manifestet, majd lefordítja a `meter_reader.apk` fájlt. Újrafuttatható; a napló a `setup_build.log` fájlba kerül.
+
+Utána a gyors fordításhoz: `build.bat` (release APK), `build.bat debug`, `build.bat release clean`, `build.bat release install` (USB-s telefonra telepít), `build.bat analyze` (csak elemzés). A napló a `build.log` fájlba kerül.
+
+## Kézi indítás
+
+A projekt `lib/` és `pubspec.yaml` része kész, az Android mappát a Flutter generálja:
+
+```bash
+flutter create --org hu.example --project-name meter_reader meter_reader_tmp
+cp -r meter_reader_tmp/android meter_reader_tmp/ios  ./     # az android/ (és ha kell ios/) mappa
+rm -rf meter_reader_tmp
+flutter pub get
+```
+
+(Vagy: `flutter create .` ebben a mappában – a meglévő `lib/` és `pubspec.yaml` felülíródhat,
+ilyenkor a zip-ből állítsd vissza.)
+
+### Android beállítások
+
+`android/app/build.gradle(.kts)`: `minSdk = 24`
+
+`android/app/src/main/AndroidManifest.xml`:
+
+```xml
+<uses-permission android:name="android.permission.INTERNET"/>
+<application
+    android:usesCleartextTraffic="true"   <!-- http://192.168.x.x Ollama szerverhez -->
+    ... >
+```
+
+(A `usesCleartextTraffic` csak helyi, titkosítatlan http végponthoz kell; külső szolgáltatóhoz https-t használj.)
+
+Ha a pub verziók ütköznek, futtasd: `flutter pub upgrade --major-versions`.
+
+## Működés
+
+1. **Fotó** (`image_picker`, max 1600 px) → a kép az app saját mappájába kerül.
+2. **Azonosítás** (`services/meter_matcher.dart`):
+   - vonalkód (ML Kit, offline) → egyezés az órához mentett vonalkóddal,
+   - ha nincs, 256 bites dHash képi ujjlenyomat összehasonlítása az órához mentett
+     referenciákkal. Minden jóváhagyott mérés fotója új referencia lesz (óránként max 12), így
+     az azonosítás használat közben javul. Bizonytalan esetben az óra kézzel választható.
+3. **Helyi felismerés** (`services/local_ocr.dart`): ML Kit szövegfelismerés, offline.
+   Gördülő számjegyeknél pontatlan lehet, ez csak előzetes javaslat.
+4. **AI felismerés** (`services/ai_service.dart`): OpenAI-kompatibilis
+   `POST {baseUrl}/chat/completions`, képpel (base64). Működik Ollamával
+   (`http://szerver:11434/v1`), LM Studióval, vLLM-mel, OpenAI-jal, Gemini OpenAI-kompat.
+   végpontjával, OpenRouterrel. Több végpont menthető, egy az aktív.
+   Offline állapotban a kép `pending` marad, és percenként, illetve az app előtérbe kerülésekor
+   újrapróbálja. Hálózati hibánál nem ismétli értelmetlenül (legfeljebb 5 próba / kép).
+5. **Jóváhagyás**: a felhasználó látja a helyi és az AI értéket, javíthat, ellenőrzi
+   (kisebb az előzőnél → figyelmeztetés), majd menti. A grafikon és a statisztika csak jóváhagyott
+   értékekből számol.
+
+## Kamera, számsor-keret és gyári szám
+
+- **Saját kameranézet** fektetett téglalap kerettel (főképernyő → „Leolvasás”). A keretet húzással mozgathatod,
+  a csúszkával átméretezheted; az utolsó helyzetét megjegyzi. A fotó után a keret tartalmát vágja ki az app:
+  a mérőállást **csak a kivágott részből** olvassa (telefonos OCR és AI is), így sokkal kevesebb a téves számjegy.
+  A teljes kép is megmarad, a kivágás mellett látszik a leolvasás képernyőn. Galériából választott képnél nincs kivágás.
+- **Gyári szám**: a teljes kép OCR szövegéből az app javaslatot tesz a gyári számra (leolvasás képernyő és az
+  óra adatlapja: dokumentum-szkenner ikon). Ha az órának meg van adva a gyári száma, a leolvasáskor ez alapján is
+  azonosítja (1-2 felismerési hibát elnéz). Az azonosítás sorrendje: vonalkód → gyári szám → képi hasonlóság.
+- **Megjelenés**: Beállítások → Megjelenés: rendszer/világos/sötét mód, 8 színvilág, valódi fekete (AMOLED) sötét mód.
+- **Egyedi vezérlők**: mechanikus számláló stílusú kijelző (fekete egész, piros tizedes számjegyek) és ugyanilyen
+  szerkeszthető „dobok”: a számjegyek fel-le húzással vagy a nyilakkal léptethetők.
+
+## Órák nyilvántartása
+
+Főképernyő → óra ikon (tachométer): minden órához adatlap (név, típus, mértékegység, gyári szám,
+elhelyezés, szolgáltató, számjegyek száma, vonalkód, üzembe helyezés, hitelesítés lejárata, megjegyzés)
+és tetszőleges számú **referencia fotó** (fényképezés vagy galéria). A referencia fotók alapján ismeri fel
+az app a vonalkód nélküli órákat; a jóváhagyott mérések fotói automatikusan további referenciát adnak.
+A kártyák jelzik, ha egy órának nincs vonalkódja és referencia képe, vagy közeleg / lejárt a hitelesítése.
+Az „Azonosítás kipróbálása” gomb (nagyító ikon) egy teszt fotóról megmutatja, melyik órát ismerné fel és
+milyen hasonlósággal, mentés nélkül. Az adatbázis a frissítéskor magától átáll (v1 -> v4), a meglévő adatok megmaradnak.
+
+## Óratípusok: gáz, víz, villany, LCD kijelző
+
+- Az óra típusa **Gáz, Víz vagy Villany**, ettől függetlenül a számlap lehet **gördülő számjegyes** vagy **LCD (hétszegmenses)**. Így LCD-s villanyóra és digitális vízóra is felvehető. Új villanyóránál az alapérték LCD, 6 egész + 2 tizedes számjegy és kWh, ezeket az óra szerkesztésekor át lehet írni.
+- LCD-nél megadható a **leolvasandó regiszter** (pl. `1.8.0`), ha az óra több értéket vált egymás után. A regiszter kódját, a mértékegységet és a tarifajelzést az offline felismerő kiszűri, nem keveri a mérőállásba.
+- Az offline értelmező a tizedespontot is felhasználja. A hétszegmenses számjegyeket az ML Kit gyengébben olvassa, mint a nyomtatott szöveget, ezért LCD-nél gyakrabban kell az AI gomb vagy a kézi javítás.
+- Az LCD-hez külön, szerkeszthető AI prompt tartozik (Beállítások → Prompt), a `{{register}}` helyettesítővel.
+- Az adatbázis v5-re frissül (`display`, `register`), a meglévő órák gördülő számjegyesek maradnak.
+
+## Elszámolási időszak, egységár, havi átalány
+
+Minden óra adatlapján megadható: **egységár** (Ft / mértékegység), **havi átalány** (Ft / hó), **fordulónap**
+(az elszámolási időszak kezdete), az **időszak hossza** (1, 2, 3, 4, 6 vagy 12 hónap) és opcionálisan a
+**mérőállás a fordulónapon**. Az óra részletes nézetében (és röviden a főképernyő kártyáján) az app mindig mutatja:
+- a fordulónap óta mért fogyasztást és annak értékét az egységáron,
+- a befizetett átalányt eddig (a hónapok hosszával arányosan),
+- az **egyenleget** (túlfizetés / hátralék, színen kívül ikonnal és szöveggel is jelölve),
+- a várható időszak végi fogyasztást és egyenleget. Ha van az előző időszakra is elég mérés, a becslés
+  **szezonális** (az előző időszak azonos szakaszának görbéje alapján, ez gáznál sokkal pontosabb), különben lineáris.
+- grafikont: tényleges fogyasztás, szaggatott előrejelzés és a halmozott átalány, Ft vagy mennyiség nézetben, a „ma” jelzéssel.
+Az egyenleg az utolsó jóváhagyott mérés napjáig számol, ezért érdemes rendszeresen leolvasni.
+
+## Leolvasás képernyő és az AI gomb
+
+A leolvasás képernyő egy képernyőre kifér, görgetés nélkül (a kép tölti ki a maradék helyet). Az AI **nem fut magától**:
+a mért (telefonos, offline) érték mellett egy AI gomb van. Rányomva az AI ellenőrzi az aktuális értéket:
+- **pipa** (zöld): az AI ugyanazt olvasta, megerősítette,
+- **felkiáltójel** (piros): eltér, ilyenkor egy sor mutatja az AI értékét a „Használ” gombbal,
+- **kérdőjel / újra** ikon: az AI nem tudta kiolvasni, vagy hiba történt (egy próbálkozás, nem ismétli magától).
+Az automatikus ellenőrzés a Beállításokban kapcsolható be (alapból ki van kapcsolva).
+
+## Prompt és modell
+
+A Beállítások képernyőn szerkeszthető a system és a felhasználói prompt. Helyettesítők:
+`{{meter_name}}`, `{{meter_type}}`, `{{unit}}`, `{{int_digits}}`, `{{dec_digits}}`, `{{last_value}}`.
+A modellnek JSON-t kell visszaadnia:
+`{"integer_digits":"01234","decimal_digits":"567","confidence":0.9,"note":""}`
+(`?` jelöli az olvashatatlan számjegyet).
+
+Javasolt modellek Ollamához: `qwen2.5vl:7b`, `gemma3`, `llama3.2-vision`, `minicpm-v`.
+Próbáld ki mindet 10–20 saját fotón, és a pontosabbat állítsd be.
+
+Ollama elérése a hálózaton: `OLLAMA_HOST=0.0.0.0 ollama serve`; kintről VPN-nel (pl. Tailscale).
+
+## Finomhangolás
+
+Beállítások → „Adathalmaz exportálása”: `dataset.jsonl` + a hozzá tartozó fotók. Soronként:
+`image`, `integer_digits`, `decimal_digits`, `value`, `meter_type` stb.
+Ebből látó modellre (pl. Qwen2.5-VL LoRA) lehet betanítást végezni, majd a kapott modellt
+az Ollamán/szerveren futtatva csak a végpontnál kell megadni.
+
+## Ismert korlátok / következő lépések
+
+- A kód még nem volt lefordítva és eszközön kipróbálva; az első `flutter analyze` után
+  apróbb javítások várhatók (csomagverziók, elavult API-k).
+- Az API kulcs jelenleg `shared_preferences`-ben van; érzékeny kulcshoz `flutter_secure_storage` ajánlott.
+- A képi azonosítás az egész kép ujjlenyomatán alapul: ugyanabból a szögből, hasonló
+  fényben készült fotókon működik jól. Ha nem, a vonalkód a megbízható út.
+- Később: saját TFLite számjegy-osztályozó a telefonra (az exportált adathalmazból tanítva) az offline pontosság javítására.
