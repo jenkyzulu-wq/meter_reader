@@ -88,6 +88,7 @@ class Settings {
   bool liveScan; // a kamera folyamatosan mintát vesz, fotó nélkül
   bool feedbackVibrate; // rezgés sikeres beolvasáskor
   bool feedbackBeep; // pityegés sikeres beolvasáskor
+  int p1IntervalSec; // a P1 pillanatnyi értékek frissítési ideje
   int liveIntervalMs; // szünet két élő mintavétel között
   bool enhanceOcr; // képjavított, többváltozatos offline felismerés
   bool showSummary; // statisztikai összefoglaló ablak sikeres mentés után
@@ -124,6 +125,7 @@ class Settings {
     this.chartBarDays = 30,
     this.showSummary = true,
     this.liveIntervalMs = 300,
+    this.p1IntervalSec = 5,
     this.enhanceOcr = true,
     this.feedbackVibrate = true,
     this.feedbackBeep = true,
@@ -171,6 +173,7 @@ class Settings {
         'chartBarDays': chartBarDays,
         'showSummary': showSummary,
         'liveIntervalMs': liveIntervalMs,
+        'p1IntervalSec': p1IntervalSec,
         'enhanceOcr': enhanceOcr,
         'feedbackVibrate': feedbackVibrate,
         'feedbackBeep': feedbackBeep,
@@ -198,6 +201,7 @@ class Settings {
         liveScan: (j['liveScan'] as bool?) ?? true,
         feedbackVibrate: (j['feedbackVibrate'] as bool?) ?? true,
         feedbackBeep: (j['feedbackBeep'] as bool?) ?? true,
+        p1IntervalSec: ((j['p1IntervalSec'] as num?)?.toInt() ?? 5).clamp(1, 60).toInt(),
         liveIntervalMs: ((j['liveIntervalMs'] as num?)?.toInt() ?? 300).clamp(0, 5000).toInt(),
         enhanceOcr: (j['enhanceOcr'] as bool?) ?? true,
         showSummary: (j['showSummary'] as bool?) ?? true,

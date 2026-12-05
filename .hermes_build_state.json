@@ -47,12 +47,12 @@
     "windows/runner/resources/app_icon.ico": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8"
   },
   "last_build": {
-    "timestamp": "2026-12-05T16:29:55.599140",
+    "timestamp": "2026-12-05T17:14:05.961628",
     "mode": "release",
     "force_clean": false,
     "source_apk": "C:\\Hermes\\Flutter\\meter_reader\\build\\app\\outputs\\flutter-apk\\app-release.apk",
     "publish_latest_apk": "C:\\Hermes\\Flutter\\Publish\\Android\\meter_reader-latest.apk",
-    "publish_archive_apk": "C:\\Hermes\\Flutter\\Publish\\Android\\meter_reader-release-20261205_162952.apk",
-    "size_bytes": 110697208
+    "publish_archive_apk": "C:\\Hermes\\Flutter\\Publish\\Android\\meter_reader-release-20261205_171403.apk",
+    "size_bytes": 110713592
   }
 }

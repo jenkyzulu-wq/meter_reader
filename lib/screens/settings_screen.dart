@@ -309,6 +309,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Text('Egy mintavétel maga is eltart egy darabig (kép készítése és felismerés), '
               'ehhez jön ez a szünet. 0-nál a lehető leggyakoribb a mintavétel, de a telefon '
               'jobban melegszik és gyorsabban fogy az akku.'),
+          const SizedBox(height: 8),
+          Text('P1 mérő frissítése: ${s.p1IntervalSec} mp'),
+          Slider(
+            min: 1,
+            max: 60,
+            divisions: 59,
+            label: '${s.p1IntervalSec} mp',
+            value: s.p1IntervalSec.clamp(1, 60).toDouble(),
+            onChanged: (v) => setState(() => s.p1IntervalSec = v.round()),
+            onChangeEnd: (_) => app.saveSettings(),
+          ),
+          const Text('Ilyen gyakran kérdezi le a pillanatnyi fogyasztást az óra adatlapján és a '
+              'részletező ablakban. Koppintásra mindig azonnal frissül.'),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Képjavítás az offline felismeréshez'),

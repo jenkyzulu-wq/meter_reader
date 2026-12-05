@@ -195,3 +195,6 @@ teljesítmény (W), áram (A) és feszültség (V), mindegyik saját szemaforral
 - Áram és teljesítmény: a névleges 90% alatt zöld, 90-100% sárga, fölötte piros, pirosan lüktető fénnyel (glow).
 - Feszültség: 230 V +-5% zöld, +-10% sárga, azon kívül piros.
 - Ha a mérő nem ad áramot, az a teljesítményből és feszültségből számolt (a kijelzőn: ≈).
+
+P1 összteljesítmény: equalizer-szerű LED-sáv (zöld/sárga/piros zónákkal, a névleges összteljesítmény 120%-áig).
+A frissítési idő a Beállításokban állítható (1-60 mp); koppintásra az adatok azonnal frissülnek.

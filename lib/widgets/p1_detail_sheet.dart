@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
+import '../app_state.dart';
 import '../format.dart';
 import '../models.dart';
 import '../services/p1_levels.dart';
 import '../services/p1_service.dart';
+import 'equalizer.dart';
 import 'gauge.dart';
 import 'traffic_light.dart';
 
@@ -47,7 +50,8 @@ class _P1DetailSheetState extends State<_P1DetailSheet> {
     super.initState();
     _data = widget.initial;
     _refresh();
-    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _refresh());
+    _timer = Timer.periodic(
+        Duration(seconds: context.read<AppState>().settings.p1IntervalSec), (_) => _refresh());
   }
 
   @override
@@ -89,11 +93,13 @@ class _P1DetailSheetState extends State<_P1DetailSheet> {
         (phases.isNotEmpty && phases.every((p) => p.calcWatts != null)
             ? phases.fold<double>(0, (s, p) => s + p.calcWatts!)
             : null);
-    final totalLevel = powerLevel(total, m.maxCurrentA, phases: m.phases);
     final maxKw = m.maxCurrentA * kNominalVoltage * m.phases / 1000;
 
     return SafeArea(
-      child: SingleChildScrollView(
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: _refresh,
+        child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -126,40 +132,23 @@ class _P1DetailSheetState extends State<_P1DetailSheet> {
                 child: Center(child: CircularProgressIndicator()),
               ),
             if (d != null) ...[
-              GlowBox(
-                active: totalLevel == Level.over,
-                child: Row(
-                  children: [
-                    TrafficLight(level: totalLevel, lamp: 14),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Összes teljesítmény', style: theme.textTheme.bodySmall),
-                          Text(
-                            total == null ? '–' : powerText(total),
-                            style: theme.textTheme.headlineSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                          Text(levelText(totalLevel), style: theme.textTheme.bodySmall),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+              PowerEqualizer(
+                watts: total,
+                ratedW: m.maxCurrentA * kNominalVoltage * m.phases,
+                valueText: total == null ? '–' : powerText(total),
               ),
               const SizedBox(height: 12),
               ..._gauges(context, m, phases),
               const SizedBox(height: 4),
               Text(
-                'Frissítve: ${DateFormat('HH:mm:ss').format(d.at)}  ·  3 másodpercenként',
+                'Frissítve: ${DateFormat('HH:mm:ss').format(d.at)}  ·  ${context.read<AppState>().settings.p1IntervalSec} mp  ·  koppints a frissítéshez',
                 style: theme.textTheme.bodySmall,
               ),
             ],
             const SizedBox(height: 12),
             _legend(context),
           ],
+        ),
         ),
       ),
     );

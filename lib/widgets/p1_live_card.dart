@@ -2,11 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
 
 import '../format.dart';
 import '../models.dart';
 import '../services/p1_levels.dart';
 import '../services/p1_service.dart';
+import 'equalizer.dart';
 import 'p1_detail_sheet.dart';
 import 'traffic_light.dart';
 
@@ -30,7 +34,8 @@ class _P1LiveCardState extends State<P1LiveCard> {
   void initState() {
     super.initState();
     _refresh();
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+    _timer = Timer.periodic(
+        Duration(seconds: context.read<AppState>().settings.p1IntervalSec), (_) => _refresh());
   }
 
   @override
@@ -92,7 +97,10 @@ class _P1LiveCardState extends State<P1LiveCard> {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => showP1Details(context, widget.meter, _data),
+        onTap: () {
+          _refresh();
+          showP1Details(context, widget.meter, _data);
+        },
         child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -135,9 +143,10 @@ class _P1LiveCardState extends State<P1LiveCard> {
               ),
             if (d != null) ...[
               if (total != null)
-                Text(
-                  _power(total),
-                  style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700),
+                PowerEqualizer(
+                  watts: total,
+                  ratedW: maxA * kNominalVoltage * widget.meter.phases,
+                  valueText: _power(total),
                 ),
               if (total != null && total < 0)
                 Text('Betáplálás a hálózatba', style: theme.textTheme.bodySmall),
@@ -191,7 +200,7 @@ class _P1LiveCardState extends State<P1LiveCard> {
                 Text('A mérő nem ad pillanatnyi teljesítményt.', style: theme.textTheme.bodySmall),
               const SizedBox(height: 6),
               Text(
-                'Frissítve: ${DateFormat('HH:mm:ss').format(d.at)}  ·  5 másodpercenként  ·  koppints a részletekért',
+                'Frissítve: ${DateFormat('HH:mm:ss').format(d.at)}  ·  ${context.read<AppState>().settings.p1IntervalSec} mp  ·  koppints a részletekért',
                 style: theme.textTheme.bodySmall,
               ),
             ],
