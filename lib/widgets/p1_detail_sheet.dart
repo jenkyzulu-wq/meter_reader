@@ -7,6 +7,7 @@ import '../format.dart';
 import '../models.dart';
 import '../services/p1_levels.dart';
 import '../services/p1_service.dart';
+import 'gauge.dart';
 import 'traffic_light.dart';
 
 String powerText(double w) {
@@ -149,7 +150,7 @@ class _P1DetailSheetState extends State<_P1DetailSheet> {
                 ),
               ),
               const SizedBox(height: 12),
-              for (final p in phases) _phaseCard(context, m, p),
+              ..._gauges(context, m, phases),
               const SizedBox(height: 4),
               Text(
                 'Frissítve: ${DateFormat('HH:mm:ss').format(d.at)}  ·  3 másodpercenként',
@@ -164,81 +165,104 @@ class _P1DetailSheetState extends State<_P1DetailSheet> {
     );
   }
 
-  Widget _phaseCard(BuildContext context, Meter m, PhaseReading p) {
+  Widget _gaugeRow(BuildContext context, String title, List<PhaseReading> ps,
+      Widget Function(PhaseReading) cell) {
     final theme = Theme.of(context);
-    final wLevel = powerLevel(p.watts, m.maxCurrentA);
-    final aLevel = currentLevel(p.amps, m.maxCurrentA);
-    final vLevel = voltageLevel(p.volts);
-    final over = aLevel == Level.over || wLevel == Level.over;
-    final peak = _peakA[p.n];
-
-    Widget cell(String label, String value, Level level, {String? sub}) => Expanded(
-          child: Row(
-            children: [
-              TrafficLight(level: level, lamp: 11),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: theme.textTheme.bodySmall),
-                    Text(value,
-                        style: theme.textTheme.titleSmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.fade,
-                        softWrap: false),
-                    if (sub != null)
-                      Text(sub,
-                          style: theme.textTheme.bodySmall?.copyWith(fontSize: 10),
-                          maxLines: 1,
-                          overflow: TextOverflow.fade,
-                          softWrap: false),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: theme.textTheme.titleSmall),
+          const SizedBox(height: 4),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [for (final p in ps) Expanded(child: cell(p))],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cell(BuildContext context, PhaseReading p, Gauge gauge, String value, Level level,
+      {String? sub}) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
       child: GlowBox(
-        active: over,
-        padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+        active: level == Level.over,
+        padding: const EdgeInsets.fromLTRB(2, 4, 2, 4),
+        borderRadius: BorderRadius.circular(12),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Text('L${p.n} fázis', style: theme.textTheme.titleSmall),
-                const Spacer(),
-                if (over)
-                  Text('TÚLTERHELÉS',
-                      style: TextStyle(
-                          color: kLevelRed,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12,
-                          letterSpacing: 1)),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                cell('Teljesítmény', p.watts == null ? '–' : powerText(p.watts!), wLevel),
-                cell(
-                  'Áram',
-                  p.amps == null ? '–' : '${p.currentDerived ? '≈ ' : ''}${fmtNum(p.amps!, 1)} A',
-                  aLevel,
-                  sub: peak == null ? null : 'csúcs: ${fmtNum(peak, 1)} A',
-                ),
-                cell('Feszültség', p.volts == null ? '–' : '${fmtNum(p.volts!, 0)} V', vLevel),
-              ],
-            ),
+            gauge,
+            Text('L${p.n}', style: theme.textTheme.labelSmall),
+            Text(value,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            Text(sub ?? levelText(level),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(fontSize: 10)),
           ],
         ),
       ),
     );
+  }
+
+  List<Widget> _gauges(BuildContext context, Meter m, List<PhaseReading> ps) {
+    final ratedW = m.maxCurrentA * kNominalVoltage;
+    return [
+      _gaugeRow(context, 'Teljesítmény (W)', ps, (p) {
+        final lv = powerLevel(p.watts, m.maxCurrentA);
+        return _cell(
+          context,
+          p,
+          Gauge(
+            value: p.watts?.abs(),
+            min: 0,
+            max: ratedW * 1.2,
+            zones: ratedZones(ratedW),
+            semanticsLabel: 'L${p.n} teljesítmény: ${levelText(lv)}',
+          ),
+          p.watts == null ? '–' : powerText(p.watts!),
+          lv,
+        );
+      }),
+      _gaugeRow(context, 'Áramerősség (A)', ps, (p) {
+        final lv = currentLevel(p.amps, m.maxCurrentA);
+        final peak = _peakA[p.n];
+        return _cell(
+          context,
+          p,
+          Gauge(
+            value: p.amps?.abs(),
+            min: 0,
+            max: m.maxCurrentA * 1.2,
+            zones: ratedZones(m.maxCurrentA),
+            semanticsLabel: 'L${p.n} áramerősség: ${levelText(lv)}',
+          ),
+          p.amps == null ? '–' : '${p.currentDerived ? '≈ ' : ''}${fmtNum(p.amps!, 1)} A',
+          lv,
+          sub: peak == null ? null : '${levelText(lv)} · csúcs ${fmtNum(peak, 1)} A',
+        );
+      }),
+      _gaugeRow(context, 'Feszültség (V)', ps, (p) {
+        final lv = voltageLevel(p.volts);
+        return _cell(
+          context,
+          p,
+          Gauge(
+            value: p.volts,
+            min: kVoltMin,
+            max: kVoltMax,
+            zones: voltageZones,
+            semanticsLabel: 'L${p.n} feszültség: ${levelText(lv)}',
+          ),
+          p.volts == null ? '–' : '${fmtNum(p.volts!, 0)} V',
+          lv,
+        );
+      }),
+    ];
   }
 
   Widget _legend(BuildContext context) {
@@ -261,7 +285,7 @@ class _P1DetailSheetState extends State<_P1DetailSheet> {
       children: [
         Text('Jelmagyarázat', style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(height: 4),
-        line(kLevelGreen, 'Teljesítmény és áram: a névleges érték 90%-a alatt.'),
+        line(kLevelGreen, 'Zöld zóna – teljesítmény és áram: a névleges érték 90%-a alatt.'),
         line(kLevelYellow, 'A névleges érték 90-100%-a között.'),
         line(kLevelRed,
             'A névleges érték fölött. Rövid ideig a biztosíték ezt tűrheti, de a jelző ilyenkor már pirosan fénylik.'),
