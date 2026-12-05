@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'db.dart';
 import 'models.dart';
+import 'services/p1_service.dart';
 import 'services/ai_service.dart';
 import 'services/image_prep.dart';
 import 'services/local_ocr.dart';
@@ -39,13 +40,20 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     await reload();
     WidgetsBinding.instance.addObserver(this);
     // Offline → online átmenet: percenként újrapróbáljuk a várakozó képeket.
-    _timer = Timer.periodic(const Duration(seconds: 60), (_) => processPending());
+    _timer = Timer.periodic(const Duration(seconds: 60), (_) {
+      unawaited(processPending());
+      unawaited(autoP1());
+    });
     unawaited(processPending());
+    unawaited(autoP1());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(processPending());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(processPending());
+      unawaited(autoP1());
+    }
   }
 
   @override
@@ -242,6 +250,61 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     await reload();
     unawaited(processPending());
     return r;
+  }
+
+  // ---- P1 mérő (helyi hálózat) ----
+  bool _p1Busy = false;
+  final Map<int, DateTime> _p1RetryAfter = {};
+
+  /// A P1 mérőtől kapott érték mentése jóváhagyott mérésként (kép nélkül).
+  Future<Reading> saveP1Reading(Meter m, double value, {String? note}) async {
+    final r = Reading(
+      meterId: m.id,
+      imagePath: '',
+      takenAt: DateTime.now(),
+      localValue: value,
+      localRaw: 'p1',
+      confirmed: true,
+      value: value,
+      matchMethod: 'p1',
+      note: note ?? 'P1: ${m.p1Field}',
+    );
+    r.id = await Db.instance.insertReading(r);
+    await reload();
+    return r;
+  }
+
+  /// Naponta egyszer, csendben lekéri az automatikus P1-es órák értékét. A
+  /// lekérés az app megnyitásakor és előtérbe kerülésekor, illetve nyitott appnál
+  /// percenként ellenőrizve fut (háttérszolgáltatás nélkül), sikertelenség esetén
+  /// fél óra múlva próbálja újra.
+  Future<void> autoP1() async {
+    if (_p1Busy) return;
+    _p1Busy = true;
+    try {
+      final now = DateTime.now();
+      for (final m in List<Meter>.of(meters)) {
+        if (!m.p1Auto || !m.hasP1 || m.id == null) continue;
+        final wait = _p1RetryAfter[m.id!];
+        if (wait != null && now.isBefore(wait)) continue;
+        final today = readings.any((r) =>
+            r.meterId == m.id &&
+            r.matchMethod == 'p1' &&
+            r.takenAt.year == now.year &&
+            r.takenAt.month == now.month &&
+            r.takenAt.day == now.day);
+        if (today) continue;
+        try {
+          final (_, v) = await P1Service.readValue(m);
+          await saveP1Reading(m, v, note: 'P1 (automatikus): ${m.p1Field}');
+          _p1RetryAfter.remove(m.id!);
+        } catch (_) {
+          _p1RetryAfter[m.id!] = now.add(const Duration(minutes: 30));
+        }
+      }
+    } finally {
+      _p1Busy = false;
+    }
   }
 
   /// Egy élő mintavétel: a keret tartalmából olvas számot. Amíg nincs rögzített óra,

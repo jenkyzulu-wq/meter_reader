@@ -1,6 +1,6 @@
 {
   "asset_manifest": {
-    "pubspec.yaml": "7b81fd4bbd172a6e8561af128c9dc09f9078222b6fd5345b0065f6f8c429045c",
+    "pubspec.yaml": "d98284478a6fdd9f633ad88800c6e4b8ea95550ed323df64dfce5c97c0b5031e",
     "android/app/src/main/res/drawable/background.png": "bf2a566ca19bdd09f1023a02d7c4101e4e1b84896624eec45dad992b17204d4c",
     "android/app/src/main/res/drawable-hdpi/ic_launcher_foreground.png": "089f7757f3ac05fc2a42b8726d77f9c826e5ef5a2bab4796e7888b689a0f2441",
     "android/app/src/main/res/drawable-hdpi/splash.png": "c3aeca0a5685c82e37654b9b370fdbfba28e89a503a6cd5ee294584a320986e5",
@@ -25,17 +25,34 @@
     "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png": "03736ba2edae82332f85366d6647a705d14939c6422cd27503239b9e204ea65c",
     "assets/app_icon.png": "dd1f5923441ecee106b27dd4f067fab8a41108b9bc878db72e98fc2c245c7002",
     "assets/app_icon_foreground.png": "e00477a4dcf04b703fbb16faad1c816a7b74fbccdeb17df6f26edd623aa746ad",
+    "assets/branding/splash.jpg": "3c6a3903ba35ffdd5c03a599096a340b60ddeb72a3a4ff106c35a9d079c1a11d",
     "assets/splash_icon.png": "efc35729d90195812083d621bba85f5576577aa5594c3d46e256218c85859493",
     "assets/splash_source.jpg": "c70b247dddc3e40fe140f5126f93f3fb1aaca511441eee526dddb11cab4de079",
+    "branding/android_res/drawable-nodpi/splash_icon.png": "7808dbe8769fa032d3dde480a2b30cc34321c93bac67fb30ec0e15ec3484520f",
+    "branding/android_res/mipmap-hdpi/ic_launcher.png": "8577321d86b2173706c6036959f0a052ed4fd9ba519a9b3427f396da04a20330",
+    "branding/android_res/mipmap-hdpi/ic_launcher_foreground.png": "594672899924c8e400b0a1e6cd77fda00dc9ea1e3eeedbd9fd7d7564b67df1b8",
+    "branding/android_res/mipmap-hdpi/ic_launcher_monochrome.png": "1b9a15140d35c64fa9389faaf92f1867095315fecd838f776b1229f1c5e4b1bd",
+    "branding/android_res/mipmap-mdpi/ic_launcher.png": "4a9801f4d05ad242bb516363bc9efbcc4c1c0f1ab20df2e7da5e93353b507331",
+    "branding/android_res/mipmap-mdpi/ic_launcher_foreground.png": "b287a4f2a4feba762b18b87e252a5c0ea9f5a77ddca1708b6fea3d5c2b9f417b",
+    "branding/android_res/mipmap-mdpi/ic_launcher_monochrome.png": "a8d8a225ed4ab89a9f69fda464c17bb9ceae67c6d63f721a02e12cd89696b33b",
+    "branding/android_res/mipmap-xhdpi/ic_launcher.png": "f72933a456662917d0ceba5ae4f670068d09526ea61e33be3ec62a4b285081d6",
+    "branding/android_res/mipmap-xhdpi/ic_launcher_foreground.png": "adb200dcd888f3be410b026664c5ce439245f7239f16859c1cb698a77b773839",
+    "branding/android_res/mipmap-xhdpi/ic_launcher_monochrome.png": "c0e5d5e5c7db13fff79cb14fa491dd1744af7a5397ed194517b70a39b3a644b0",
+    "branding/android_res/mipmap-xxhdpi/ic_launcher.png": "f5d30cf36ba2dfaac6b0c83c6c4a92a49e8a288c08d3b8a79637c1dd17606012",
+    "branding/android_res/mipmap-xxhdpi/ic_launcher_foreground.png": "fde694858353d055964606bd5ec65c803d641bf600515ed2914060eb7d96462d",
+    "branding/android_res/mipmap-xxhdpi/ic_launcher_monochrome.png": "2881cb8f8bf3610514d993178181f1557f0ee67d23e71737ef965201e9b9f8ec",
+    "branding/android_res/mipmap-xxxhdpi/ic_launcher.png": "5503d09902ed83fae13ef02260a079be9ca783ae45a2346000663f97d3202d52",
+    "branding/android_res/mipmap-xxxhdpi/ic_launcher_foreground.png": "6cbc4f1240385148b34e6f70a4fefe3a2da2191166a30921de8688207bed9dff",
+    "branding/android_res/mipmap-xxxhdpi/ic_launcher_monochrome.png": "f0ab9a754373b7efa83ae135be33ea80ff75083cc59efd612f78e4039701ec2e",
     "windows/runner/resources/app_icon.ico": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8"
   },
   "last_build": {
-    "timestamp": "2026-12-05T15:16:24.836676",
+    "timestamp": "2026-12-05T15:51:28.806782",
     "mode": "release",
     "force_clean": true,
     "source_apk": "C:\\Hermes\\Flutter\\meter_reader\\build\\app\\outputs\\flutter-apk\\app-release.apk",
-    "publish_latest_apk": "C:\\Hermes\\Flutter\\Publish\\meter_reader-latest.apk",
-    "publish_archive_apk": "C:\\Hermes\\Flutter\\Publish\\meter_reader-release-20261205_151622.apk",
-    "size_bytes": 109910602
+    "publish_latest_apk": "C:\\Hermes\\Flutter\\Publish\\Android\\meter_reader-latest.apk",
+    "publish_archive_apk": "C:\\Hermes\\Flutter\\Publish\\Android\\meter_reader-release-20261205_155126.apk",
+    "size_bytes": 110598904
   }
 }

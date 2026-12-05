@@ -12,8 +12,11 @@ import '../services/stats.dart';
 import '../widgets/billing_card.dart';
 import '../widgets/chart_tooltip.dart';
 import '../widgets/days_field.dart';
+import '../widgets/lcd.dart';
+import '../widgets/p1_live_card.dart';
 import 'home_screen.dart' show dateTimeFmt, dateFmt;
 import 'meter_edit_screen.dart';
+import 'p1_read_screen.dart';
 import 'review_screen.dart';
 
 class MeterDetailScreen extends StatefulWidget {
@@ -91,6 +94,37 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
     return tiles;
   }
 
+  /// A P1 mérőről érkezett mérésnek nincs fotója: LCD-ként mutatjuk az értéket.
+  Future<void> _showP1Reading(BuildContext context, AppState app, Meter meter, Reading r) async {
+    final del = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('P1 mérő leolvasás'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LcdPanel(
+              value: r.value,
+              intDigits: max(5, (r.value ?? 0).abs().floor().toString().length),
+              decDigits: 3,
+              code: meter.p1Field == 'total_power_import_kwh' ? '1.8.0' : '',
+              unit: meter.unit,
+              digitSize: 26,
+            ),
+            const SizedBox(height: 12),
+            Text(dateTimeFmt.format(r.takenAt)),
+            if (r.note != null) Text(r.note!, style: Theme.of(c).textTheme.bodySmall),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Törlés')),
+          FilledButton(onPressed: () => Navigator.pop(c, false), child: const Text('Bezár')),
+        ],
+      ),
+    );
+    if (del == true) await app.deleteReading(r);
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -123,6 +157,15 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
       appBar: AppBar(
         title: Text(meter.name),
         actions: [
+          if (meter.hasP1)
+            IconButton(
+              icon: const Icon(Icons.sensors),
+              tooltip: 'Leolvasás a P1 mérőről',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => P1ReadScreen(meterId: meter.id!)),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.edit),
             tooltip: 'Óra szerkesztése',
@@ -145,6 +188,10 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
               MaterialPageRoute(builder: (_) => MeterEditScreen(meter: meter)),
             ),
           ),
+          if (meter.hasP1) ...[
+            const SizedBox(height: 8),
+            P1LiveCard(meter: meter),
+          ],
           const SizedBox(height: 8),
 
           // --- Statisztika időszaka (egy sor) ---
@@ -256,15 +303,21 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
           for (final r in all)
             ListTile(
               dense: true,
-              leading: Icon(r.confirmed ? Icons.check_circle : Icons.pending_outlined,
+              leading: Icon(
+                  r.matchMethod == 'p1'
+                      ? Icons.sensors
+                      : (r.confirmed ? Icons.check_circle : Icons.pending_outlined),
                   color: r.confirmed ? Colors.green : null),
               title: Text(r.value != null
                   ? '${meter.format(r.value!)} ${meter.unit}'
                   : 'nincs jóváhagyva'),
-              subtitle: Text(dateTimeFmt.format(r.takenAt)),
+              subtitle: Text(
+                  '${dateTimeFmt.format(r.takenAt)}${r.matchMethod == 'p1' ? '  ·  P1 mérő' : ''}'),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => ReviewScreen(readingId: r.id!))),
+              onTap: () => r.matchMethod == 'p1'
+                  ? _showP1Reading(context, app, meter, r)
+                  : Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => ReviewScreen(readingId: r.id!))),
             ),
         ],
       ),

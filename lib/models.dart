@@ -26,6 +26,12 @@ class Meter {
   int periodMonths; // az elszámolási időszak hossza hónapban (12 = éves)
   double? billingStartValue; // mérőállás a fordulónapon (opcionális)
 
+  // P1 mérő (helyi hálózat): a fogyasztás fényképezés nélkül, IP címről olvasható
+  String? p1Host; // IP cím vagy gépnév (pl. 192.168.1.50)
+  String p1Path; // végpont, HomeWizard P1: /api/v1/data
+  String p1Field; // a JSON mező, ami a mérőállás (pl. total_power_import_kwh)
+  bool p1Auto; // naponta egyszer automatikus lekérés
+
   Meter({
     this.id,
     required this.name,
@@ -47,7 +53,13 @@ class Meter {
     this.billingDate,
     this.periodMonths = 12,
     this.billingStartValue,
+    this.p1Host,
+    this.p1Path = '/api/v1/data',
+    this.p1Field = 'total_power_import_kwh',
+    this.p1Auto = false,
   });
+
+  bool get hasP1 => (p1Host ?? '').trim().isNotEmpty;
 
   bool get isLcd => display == 'lcd';
 
@@ -75,6 +87,10 @@ class Meter {
       };
 
   /// Alapértelmezett mértékegység egy típushoz.
+  /// A P1 mérő alapértelmezett mérőállás-mezője az óra típusához.
+  static String defaultP1Field(String type) =>
+      type == 'gas' ? 'total_gas_m3' : 'total_power_import_kwh';
+
   static String defaultUnit(String type) => type == 'electric' ? 'kWh' : 'm³';
 
   Map<String, Object?> toMap() => {
@@ -94,6 +110,10 @@ class Meter {
         'calibration_due': calibrationDue?.millisecondsSinceEpoch,
         'notes': notes,
         'unit_price': unitPrice,
+        'p1_host': p1Host,
+        'p1_path': p1Path,
+        'p1_field': p1Field,
+        'p1_auto': p1Auto ? 1 : 0,
         'monthly_flat': monthlyFlat,
         'billing_date': billingDate?.millisecondsSinceEpoch,
         'period_months': periodMonths,
@@ -117,6 +137,10 @@ class Meter {
         calibrationDue: _dt(m['calibration_due']),
         notes: m['notes'] as String?,
         unitPrice: (m['unit_price'] as num?)?.toDouble(),
+        p1Host: m['p1_host'] as String?,
+        p1Path: (m['p1_path'] as String?) ?? '/api/v1/data',
+        p1Field: (m['p1_field'] as String?) ?? 'total_power_import_kwh',
+        p1Auto: ((m['p1_auto'] as int?) ?? 0) == 1,
         monthlyFlat: (m['monthly_flat'] as num?)?.toDouble(),
         billingDate: _dt(m['billing_date']),
         periodMonths: (m['period_months'] as int?) ?? 12,

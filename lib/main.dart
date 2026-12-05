@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'app_state.dart';
-import 'screens/home_screen.dart';
+import 'splash.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -34,7 +34,7 @@ class MeterApp extends StatelessWidget {
         'dark' => ThemeMode.dark,
         _ => ThemeMode.system,
       },
-      home: const HomeScreen(),
+      home: const SplashGate(),
     );
   }
 }

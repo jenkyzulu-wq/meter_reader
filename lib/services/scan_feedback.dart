@@ -21,7 +21,7 @@ class ScanFeedback {
   static Future<void> _vibrate() async {
     try {
       final has = await Vibration.hasVibrator();
-      if (has) {
+      if (has == true) {
         await Vibration.vibrate(pattern: [0, 90, 70, 140]);
         return;
       }

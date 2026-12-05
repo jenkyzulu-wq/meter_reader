@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../services/ai_service.dart';
+import '../build_info.dart';
 import '../services/scan_feedback.dart';
 import '../settings.dart';
 import '../theme.dart';
@@ -462,6 +463,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: const Icon(Icons.ios_share),
             label: const Text('Adathalmaz exportálása'),
             onPressed: () => app.exportDataset(),
+          ),
+          const Divider(height: 32),
+          Text('Névjegy', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.info_outline),
+            title: const Text('Óraleolvasó'),
+            subtitle: Text('Verzió: $kAppVersion'),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.build_circle_outlined),
+            title: const Text('Az APK fordításának ideje'),
+            subtitle: Text(buildTimeText),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.history),
+            title: const Text('A forráskód összeállításának ideje'),
+            subtitle: const Text(kSourceStamp),
           ),
           const SizedBox(height: 32),
         ],

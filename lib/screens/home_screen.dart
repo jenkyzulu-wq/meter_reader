@@ -14,6 +14,7 @@ import '../services/stats.dart';
 import '../widgets/odometer.dart';
 import 'camera_screen.dart';
 import 'meter_detail_screen.dart';
+import 'p1_read_screen.dart';
 import 'meter_edit_screen.dart';
 import 'meter_list_screen.dart';
 import 'review_screen.dart';
@@ -242,6 +243,15 @@ class _MeterCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (meter.hasP1)
+                    IconButton(
+                      tooltip: 'Leolvasás a P1 mérőről',
+                      icon: const Icon(Icons.sensors),
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => P1ReadScreen(meterId: meter.id!)),
+                      ),
+                    ),
                   const Icon(Icons.chevron_right),
                 ],
               ),

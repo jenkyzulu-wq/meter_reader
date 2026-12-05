@@ -15,7 +15,7 @@ class Db {
     final dir = await getDatabasesPath();
     return openDatabase(
       p.join(dir, 'meter_reader.db'),
-      version: 5,
+      version: 6,
       onCreate: (d, v) async {
         await d.execute('''
           CREATE TABLE meters(
@@ -38,7 +38,11 @@ class Db {
             monthly_flat REAL,
             billing_date INTEGER,
             period_months INTEGER NOT NULL DEFAULT 12,
-            billing_start_value REAL
+            billing_start_value REAL,
+            p1_host TEXT,
+            p1_path TEXT NOT NULL DEFAULT '/api/v1/data',
+            p1_field TEXT NOT NULL DEFAULT 'total_power_import_kwh',
+            p1_auto INTEGER NOT NULL DEFAULT 0
           )''');
         await d.execute('''
           CREATE TABLE meter_refs(
@@ -109,6 +113,13 @@ class Db {
         if (oldV < 5) {
           await d.execute("ALTER TABLE meters ADD COLUMN display TEXT NOT NULL DEFAULT 'drum'");
           await d.execute('ALTER TABLE meters ADD COLUMN register TEXT');
+        }
+        // v5 -> v6: P1 mérő (helyi hálózati leolvasás)
+        if (oldV < 6) {
+          await d.execute('ALTER TABLE meters ADD COLUMN p1_host TEXT');
+          await d.execute("ALTER TABLE meters ADD COLUMN p1_path TEXT NOT NULL DEFAULT '/api/v1/data'");
+          await d.execute("ALTER TABLE meters ADD COLUMN p1_field TEXT NOT NULL DEFAULT 'total_power_import_kwh'");
+          await d.execute('ALTER TABLE meters ADD COLUMN p1_auto INTEGER NOT NULL DEFAULT 0');
         }
       },
     );

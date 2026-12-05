@@ -172,10 +172,18 @@ try {
     if ($txt -notmatch 'android.permission.CAMERA') {
         $txt = $txt -replace '<application', ('<uses-permission android:name="android.permission.CAMERA"/>' + "`r`n    " + '<application')
     }
+    # a telefonon latszo nev: Oraleolvaso (XML entitasokkal, hogy a script ASCII maradjon)
+    $txt = $txt -replace 'android:label="[^"]*"', 'android:label="&#211;raleolvas&#243;"'
     if ($txt -notmatch 'usesCleartextTraffic') {
         $txt = $txt -replace '<application', '<application android:usesCleartextTraffic="true"'
     }
     [IO.File]::WriteAllText($manifest, $txt, $utf8)
+    # ikon es inditokepernyo (splash) a branding mappabol
+    $brand = Join-Path $ProjectDir 'branding\android_res'
+    if (Test-Path $brand) {
+        Copy-Item (Join-Path $brand '*') (Join-Path $ProjectDir 'android\app\src\main\res') -Recurse -Force
+        Write-Host 'Ikon es inditokepernyo beallitva.'
+    }
 
     $gradleKts = Join-Path $ProjectDir 'android\app\build.gradle.kts'
     $gradleGroovy = Join-Path $ProjectDir 'android\app\build.gradle'
@@ -225,15 +233,16 @@ try {
     Exec $Flutter @('pub', 'get')
     Info 'flutter analyze (a hibaja nem allitja meg a forditast):'
     & $Flutter analyze
-    Exec $Flutter @('build', 'apk', '--release')
+    $stamp = (Get-Date).ToString('yyyy.MM.dd_HH:mm')
+    Exec $Flutter @('build', 'apk', '--release', "--dart-define=BUILD_TIME=$stamp")
 
     $apk = Join-Path $ProjectDir 'build\app\outputs\flutter-apk\app-release.apk'
     if (Test-Path $apk) {
-        Copy-Item $apk (Join-Path $ProjectDir 'meter_reader.apk') -Force
+        Copy-Item $apk (Join-Path $ProjectDir 'oraleolvaso.apk') -Force
         Write-Host ""
-        Write-Host "KESZ! APK: $ProjectDir\meter_reader.apk" -ForegroundColor Green
-        Write-Host "Telepites a telefonra: masold at, vagy USB-n: adb install -r meter_reader.apk" -ForegroundColor Green
-        Start-Process explorer.exe -ArgumentList "/select,`"$ProjectDir\meter_reader.apk`""
+        Write-Host "KESZ! APK: $ProjectDir\oraleolvaso.apk" -ForegroundColor Green
+        Write-Host "Telepites a telefonra: masold at, vagy USB-n: adb install -r oraleolvaso.apk" -ForegroundColor Green
+        Start-Process explorer.exe -ArgumentList "/select,`"$ProjectDir\oraleolvaso.apk`""
     } else {
         throw 'A forditas lefutott, de az APK nem talalhato.'
     }

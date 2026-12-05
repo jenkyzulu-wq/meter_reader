@@ -6,7 +6,7 @@ jóváhagyás → helyi SQLite adatbázis, grafikonok, statisztika.
 
 ## Gyors indítás Windowson
 
-Dupla kattintás a `setup_and_build.bat` fájlra: telepíti a Git-et, a JDK 17-et, a Flutter SDK-t (`C:\Claude\tools`) és az Android SDK-t, legenerálja az `android/` mappát, beállítja a manifestet, majd lefordítja a `meter_reader.apk` fájlt. Újrafuttatható; a napló a `setup_build.log` fájlba kerül.
+Dupla kattintás a `setup_and_build.bat` fájlra: telepíti a Git-et, a JDK 17-et, a Flutter SDK-t (`C:\Claude\tools`) és az Android SDK-t, legenerálja az `android/` mappát, beállítja a manifestet, majd lefordítja az `oraleolvaso.apk` fájlt (a `build.bat` módonként `oraleolvaso-<mód>.apk` néven adja). A telefonon az alkalmazás neve **Óraleolvasó**. Újrafuttatható; a napló a `setup_build.log` fájlba kerül.
 
 Utána a gyors fordításhoz: `build.bat` (release APK), `build.bat debug`, `build.bat release clean`, `build.bat release install` (USB-s telefonra telepít), `build.bat analyze` (csak elemzés). A napló a `build.log` fájlba kerül.
 
@@ -91,6 +91,24 @@ milyen hasonlósággal, mentés nélkül. Az adatbázis a frissítéskor magát�
 - A felső ikonnal rögzíthető, melyik órát olvassa; automatikus módban a vonalkód, a gyári szám vagy a kép alapján azonosít (egyetlen felvett óránál azt használja).
 - Sikeres automatikus beolvasáskor rezgés és/vagy két hangos pityegés jelez; mindkettő külön kapcsolható a Beállítások → Beolvasás alatt, egy Kipróbálás gombbal. A hang futásidőben generált, nincs hozzá hangfájl; a rezgéshez nem kell külön engedély.
 - Az alsó jobb gombbal ki-be kapcsolható az automatikus mód, a fotógomb és a galéria mindig elérhető. Beállítások → Beolvasás: kapcsoló és az egyező olvasatok száma (2-6).
+
+## P1 mérő (helyi hálózat)
+
+- Az óra szerkesztésénél a **P1 mérő (helyi hálózat)** résznél megadható egy hálózati P1 mérő IP címe. Alapértelmezés a **HomeWizard P1** helyi API v1 (`http://IP/api/v1/data`, jelszó nélküli JSON). Mezők: összes fogyasztás `total_power_import_kwh` (1.8.0), tarifák `..._t1_kwh` / `..._t2_kwh`, betáplálás `total_power_export_kwh`, gáz `total_gas_m3`. A **Kapcsolat kipróbálása** gomb kiírja a mérő számmezőit. Más, JSON-t adó eszközhöz a végpont és a mező átírható (pontozott útvonal is lehet).
+- **Kézi leolvasás:** a kezdőlapi óra kártyán és az óra részletes nézetén a P1 ikon megnyitja a leolvasást. A kijelző valódi LCD-s villanyórát utánoz: ház, csavarok, hétszegmenses számjegyek, regiszterkód (1.8.0, 1.8.1, 1.8.2, 2.8.0, 16.7.0), tarifajelzés, mértékegység és oldaljelzők. A regiszterek négy másodpercenként léptetnek, koppintásra megállnak, balra-jobbra húzással vagy a nyilakkal léptethetők. A **Mentés mérésként** a beállított mezőt menti jóváhagyott mérésként (fotó nélkül), utána megjelenik az összefoglaló.
+- **Naponta egyszer automatikusan:** bekapcsolva az app megnyitásakor (és nyitott appnál percenként ellenőrizve) a nap első sikeres lekérdezése új mérést ment. Háttérszolgáltatás nincs, ezért csak akkor fut, ha az app el van indítva. Sikertelenség esetén fél óra múlva próbálja újra. Csak az otthoni Wi-Fi-n érhető el a mérő.
+- **Pillanatnyi fogyasztás:** ha az órához P1 cím van megadva, az óra részletes nézetén megjelenik egy kártya az összes és a három fázis (L1, L2, L3) aktuális teljesítményével (W / kW, sávval), a feszültséggel és árammal, ha a mérő adja. Amíg a képernyő nyitva van, ötmásodpercenként frissül. A betáplálás negatív értékként, külön színnel látszik.
+- A P1 mérések a mérések listáján külön ikont kapnak, érintésre LCD nézetben látszanak (törölhetők). A HomeWizard API v2 (HTTPS és token) nincs támogatva, a v1-nek ugyanúgy be kell lenni kapcsolva a mérőn.
+
+## Névjegy: fordítás időpontja
+
+A Beállítások alján (Névjegy) látszik az APK fordításának dátuma és ideje (a `build.bat` / `setup_and_build.bat` adja át `--dart-define=BUILD_TIME=...` értékként), a forráskód összeállításának ideje és a verzió. Ha az appot a scriptek nélkül fordítod, a fordítás ideje „ismeretlen”.
+
+## Ikon és indítóképernyő
+
+- A `branding/android_res/` mappában van a kész Android ikon (klasszikus, adaptív és egyszínű/témázott változat, krémszínű háttérrel) és az indító kép. A `setup_and_build.bat` és a `build.bat` minden futáskor bemásolja ezeket az `android/app/src/main/res` mappába, így az újragenerált `android/` mappánál sem vesznek el.
+- **Indítás:** a rendszer először a krémszínű háttéren a logót mutatja (Android 12+ rendszer splash, régebbi Androidon `launch_background`), utána az app saját splash képernyője (`assets/branding/splash.jpg`, `lib/splash.dart`) jelenik meg kb. 1,6 másodpercre, majd áttűnik a kezdőlapra. Koppintásra átugorható.
+- A mellékelt logó 336 képpontos, ezért a nagy felbontású (xxxhdpi) ikon és az Android 12-es splash ikon kicsit puhább lehet. Ha van nagyobb (legalább 1024 képpontos, átlátszó hátterű) változat, azt kell a `branding/android_res` ikonjaihoz újragenerálni.
 
 ## Összefoglaló ablak mentés után
 

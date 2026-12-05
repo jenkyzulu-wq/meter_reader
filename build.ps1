@@ -71,11 +71,27 @@ try {
     $manifest = Join-Path $ProjectDir 'android\app\src\main\AndroidManifest.xml'
     if (Test-Path $manifest) {
         $txt = [IO.File]::ReadAllText($manifest)
+        # a telefonon latszo nev: Oraleolvaso (XML entitasokkal, hogy a script ASCII maradjon)
+        $newTxt = $txt -replace 'android:label="meter_reader"', 'android:label="&#211;raleolvas&#243;"'
+        if ($newTxt -ne $txt) {
+            $txt = $newTxt
+            [IO.File]::WriteAllText($manifest, $txt, (New-Object System.Text.UTF8Encoding $false))
+            Info 'Az alkalmazas neve: Oraleolvaso.'
+        }
         if ($txt -notmatch 'android.permission.CAMERA') {
             $txt = $txt -replace '<application', ('<uses-permission android:name="android.permission.CAMERA"/>' + "`r`n    " + '<application')
             [IO.File]::WriteAllText($manifest, $txt, (New-Object System.Text.UTF8Encoding $false))
             Info 'CAMERA engedely hozzaadva a manifesthez.'
         }
+    }
+
+    if (Test-Path (Join-Path $ProjectDir 'android')) {
+    # ikon es inditokepernyo (splash) a branding mappabol
+    $brand = Join-Path $ProjectDir 'branding\android_res'
+    if (Test-Path $brand) {
+        Copy-Item (Join-Path $brand '*') (Join-Path $ProjectDir 'android\app\src\main\res') -Recurse -Force
+        Info 'Ikon es inditokepernyo beallitva.'
+    }
     }
 
     if ($doClean) {
@@ -100,12 +116,13 @@ try {
     }
 
     Step "APK forditasa ($Mode)"
-    Exec $Flutter @('build', 'apk', "--$Mode")
+    $stamp = (Get-Date).ToString('yyyy.MM.dd_HH:mm')
+    Exec $Flutter @('build', 'apk', "--$Mode", "--dart-define=BUILD_TIME=$stamp")
 
     $apk = Join-Path $ProjectDir "build\app\outputs\flutter-apk\app-$Mode.apk"
     if (-not (Test-Path $apk)) { throw "A forditas lefutott, de az APK nem talalhato: $apk" }
 
-    $out = Join-Path $ProjectDir "meter_reader-$Mode.apk"
+    $out = Join-Path $ProjectDir "oraleolvaso-$Mode.apk"
     Copy-Item $apk $out -Force
     $mb = [math]::Round((Get-Item $out).Length / 1MB, 1)
     Write-Host ""

@@ -8,6 +8,7 @@ import '../app_state.dart';
 import '../models.dart';
 import '../services/local_ocr.dart';
 import '../services/meter_matcher.dart';
+import '../services/p1_service.dart';
 import '../services/serial_finder.dart';
 import 'home_screen.dart' show dateFmt;
 import 'image_source_sheet.dart';
@@ -48,6 +49,10 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
   late String _type;
   late String _display;
   late final TextEditingController _register;
+  late final TextEditingController _p1Host;
+  late final TextEditingController _p1Path;
+  late final TextEditingController _p1Field;
+  late bool _p1Auto;
   DateTime? _installed;
   DateTime? _calibration;
   DateTime? _billingDate;
@@ -62,6 +67,10 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
     final m = widget.meter;
     _type = m?.type ?? 'gas';
     _display = m?.display ?? 'drum';
+    _p1Host = TextEditingController(text: m?.p1Host ?? '');
+    _p1Path = TextEditingController(text: m?.p1Path ?? '/api/v1/data');
+    _p1Field = TextEditingController(text: m?.p1Field ?? Meter.defaultP1Field(_type));
+    _p1Auto = m?.p1Auto ?? false;
     _register = TextEditingController(text: m?.register ?? '');
     _name = TextEditingController(text: m?.name ?? '');
     _unit = TextEditingController(text: m?.unit ?? Meter.defaultUnit(_type));
@@ -85,7 +94,7 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
   void dispose() {
     for (final c in [
       _name, _unit, _serial, _location, _provider, _barcode, _intD, _decD, _notes,
-      _price, _flat, _startVal, _register,
+      _price, _flat, _startVal, _register, _p1Host, _p1Path, _p1Field,
     ]) {
       c.dispose();
     }
@@ -176,6 +185,9 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
       if (_unit.text.trim().isEmpty || _unit.text.trim() == Meter.defaultUnit(_type)) {
         _unit.text = Meter.defaultUnit(t);
       }
+      if (_p1Field.text.trim().isEmpty || _p1Field.text.trim() == Meter.defaultP1Field(_type)) {
+        _p1Field.text = Meter.defaultP1Field(t);
+      }
       _type = t;
       // új villanyórák többnyire LCD-sek, a gáz- és vízórák gördülő számjegyesek
       if (widget.meter == null) _applyDisplayDefaults(t == 'electric' ? 'lcd' : 'drum');
@@ -191,6 +203,30 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
     if (widget.meter != null) return;
     if (_intD.text.trim() == oldInt) _intD.text = d == 'lcd' ? '6' : '5';
     if (_decD.text.trim() == oldDec) _decD.text = d == 'lcd' ? '2' : '3';
+  }
+
+  Future<void> _testP1() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final data = await P1Service.fetchJson(_p1Host.text, _p1Path.text);
+      final v = data.number(_p1Field.text.trim());
+      if (!mounted) return;
+      final fields = data.numericFields.keys.take(12).join(', ');
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          icon: Icon(v == null ? Icons.warning_amber : Icons.check_circle),
+          title: Text(v == null ? 'Elérhető, de a mező hiányzik' : 'Működik'),
+          content: Text(v == null
+              ? 'A mérő válaszolt, de a(z) "${_p1Field.text.trim()}" mező nem szám vagy nincs benne. '
+                  'A válasz számmezői: $fields'
+              : '${_p1Field.text.trim()} = ${v.toStringAsFixed(3)}\n\nA válasz számmezői: $fields'),
+          actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Rendben'))],
+        ),
+      );
+    } on P1Exception catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   Future<void> _save(AppState app) async {
@@ -220,6 +256,10 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
     m.billingDate = _billingDate;
     m.periodMonths = _periodMonths;
     m.billingStartValue = _num(_startVal.text);
+    m.p1Host = _nullIfEmpty(_p1Host.text);
+    m.p1Path = _nullIfEmpty(_p1Path.text) ?? '/api/v1/data';
+    m.p1Field = _nullIfEmpty(_p1Field.text) ?? Meter.defaultP1Field(_type);
+    m.p1Auto = _p1Auto && m.p1Host != null;
     final id = await app.saveMeter(m);
     for (final path in _pendingRefs) {
       await app.addReferencePhoto(id, path);
@@ -468,6 +508,76 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
               labelText: 'Mérőállás a fordulónapon (opcionális)',
               helperText: 'Ha megadod, pontosabb a fordulónap óta mért fogyasztás.',
               helperMaxLines: 2,
+            ),
+          ),
+
+          _section('P1 mérő (helyi hálózat)'),
+          Text(
+            'Ha az óra P1 portjához csatlakozik egy hálózati P1 mérő (pl. HomeWizard P1), '
+            'az app a helyi hálózaton át, fényképezés nélkül is ki tudja olvasni a '
+            'mérőállást. Csak az otthoni Wi-Fi-n működik.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _p1Host,
+            keyboardType: TextInputType.url,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: 'A P1 mérő IP címe',
+              hintText: '192.168.1.50',
+              prefixIcon: Icon(Icons.router),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _p1Field,
+            decoration: InputDecoration(
+              labelText: 'Mérőállás mező a válaszban',
+              helperText: 'Villany összes fogyasztás: total_power_import_kwh',
+              helperMaxLines: 2,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final f in const [
+                ('Összes (1.8.0)', 'total_power_import_kwh'),
+                ('1. tarifa (1.8.1)', 'total_power_import_t1_kwh'),
+                ('2. tarifa (1.8.2)', 'total_power_import_t2_kwh'),
+                ('Gáz', 'total_gas_m3'),
+              ])
+                ActionChip(
+                  label: Text(f.$1),
+                  onPressed: () => setState(() => _p1Field.text = f.$2),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _p1Path,
+            decoration: const InputDecoration(
+              labelText: 'Végpont',
+              helperText: 'HomeWizard P1: /api/v1/data',
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Naponta egyszer automatikus lekérés'),
+            subtitle: const Text(
+                'Az app megnyitásakor, illetve nyitott appnál a nap első sikeres lekérdezésekor '
+                'új mérést ment. Háttérszolgáltatás nincs: ha nem nyitod meg az appot, nem fut.'),
+            value: _p1Auto,
+            onChanged: _p1Host.text.trim().isEmpty ? null : (v) => setState(() => _p1Auto = v),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.tonalIcon(
+              icon: const Icon(Icons.wifi_find),
+              label: const Text('Kapcsolat kipróbálása'),
+              onPressed: _p1Host.text.trim().isEmpty ? null : _testP1,
             ),
           ),
 
