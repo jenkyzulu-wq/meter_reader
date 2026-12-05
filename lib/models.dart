@@ -32,6 +32,10 @@ class Meter {
   String p1Field; // a JSON mező, ami a mérőállás (pl. total_power_import_kwh)
   bool p1Auto; // naponta egyszer automatikus lekérés
 
+  // Villamos csatlakozás (villanyórához): fázisok száma és névleges áram fázisonként
+  int phases; // 1 vagy 3
+  double maxCurrentA; // a fázisonkénti biztosíték / főkapcsoló névleges árama (A)
+
   Meter({
     this.id,
     required this.name,
@@ -57,6 +61,8 @@ class Meter {
     this.p1Path = '/api/v1/data',
     this.p1Field = 'total_power_import_kwh',
     this.p1Auto = false,
+    this.phases = 3,
+    this.maxCurrentA = 16,
   });
 
   bool get hasP1 => (p1Host ?? '').trim().isNotEmpty;
@@ -114,6 +120,8 @@ class Meter {
         'p1_path': p1Path,
         'p1_field': p1Field,
         'p1_auto': p1Auto ? 1 : 0,
+        'phases': phases,
+        'max_current_a': maxCurrentA,
         'monthly_flat': monthlyFlat,
         'billing_date': billingDate?.millisecondsSinceEpoch,
         'period_months': periodMonths,
@@ -141,6 +149,8 @@ class Meter {
         p1Path: (m['p1_path'] as String?) ?? '/api/v1/data',
         p1Field: (m['p1_field'] as String?) ?? 'total_power_import_kwh',
         p1Auto: ((m['p1_auto'] as int?) ?? 0) == 1,
+        phases: (m['phases'] as int?) ?? 3,
+        maxCurrentA: (m['max_current_a'] as num?)?.toDouble() ?? 16,
         monthlyFlat: (m['monthly_flat'] as num?)?.toDouble(),
         billingDate: _dt(m['billing_date']),
         periodMonths: (m['period_months'] as int?) ?? 12,

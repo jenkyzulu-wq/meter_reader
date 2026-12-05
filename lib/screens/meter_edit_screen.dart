@@ -53,6 +53,8 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
   late final TextEditingController _p1Path;
   late final TextEditingController _p1Field;
   late bool _p1Auto;
+  late int _phases;
+  late final TextEditingController _maxA;
   DateTime? _installed;
   DateTime? _calibration;
   DateTime? _billingDate;
@@ -71,6 +73,8 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
     _p1Path = TextEditingController(text: m?.p1Path ?? '/api/v1/data');
     _p1Field = TextEditingController(text: m?.p1Field ?? Meter.defaultP1Field(_type));
     _p1Auto = m?.p1Auto ?? false;
+    _phases = m?.phases ?? 3;
+    _maxA = TextEditingController(text: _numText(m?.maxCurrentA ?? 16));
     _register = TextEditingController(text: m?.register ?? '');
     _name = TextEditingController(text: m?.name ?? '');
     _unit = TextEditingController(text: m?.unit ?? Meter.defaultUnit(_type));
@@ -94,7 +98,7 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
   void dispose() {
     for (final c in [
       _name, _unit, _serial, _location, _provider, _barcode, _intD, _decD, _notes,
-      _price, _flat, _startVal, _register, _p1Host, _p1Path, _p1Field,
+      _price, _flat, _startVal, _register, _p1Host, _p1Path, _p1Field, _maxA,
     ]) {
       c.dispose();
     }
@@ -260,6 +264,9 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
     m.p1Path = _nullIfEmpty(_p1Path.text) ?? '/api/v1/data';
     m.p1Field = _nullIfEmpty(_p1Field.text) ?? Meter.defaultP1Field(_type);
     m.p1Auto = _p1Auto && m.p1Host != null;
+    m.phases = _phases;
+    final ma = _num(_maxA.text);
+    m.maxCurrentA = (ma == null || ma <= 0) ? 16 : ma;
     final id = await app.saveMeter(m);
     for (final path in _pendingRefs) {
       await app.addReferencePhoto(id, path);
@@ -510,6 +517,30 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
               helperMaxLines: 2,
             ),
           ),
+
+          if (_type == 'electric') ...[
+            _section('Villamos csatlakozás'),
+            SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 1, label: Text('1 fázis')),
+                ButtonSegment(value: 3, label: Text('3 fázis')),
+              ],
+              selected: {_phases},
+              onSelectionChanged: (s) => setState(() => _phases = s.first),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _maxA,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Betáplálás fázisonként (A)',
+                helperText: 'A fázisonkénti biztosíték / főkapcsoló névleges árama, pl. 16. '
+                    'Rövid ideig ennél több is folyhat, a jelző akkor pirosan fénylik; '
+                    'a névleges érték 90%-a fölött sárga, alatta zöld.',
+                helperMaxLines: 4,
+              ),
+            ),
+          ],
 
           _section('P1 mérő (helyi hálózat)'),
           Text(

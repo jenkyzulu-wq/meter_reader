@@ -5,7 +5,10 @@ import 'package:intl/intl.dart';
 
 import '../format.dart';
 import '../models.dart';
+import '../services/p1_levels.dart';
 import '../services/p1_service.dart';
+import 'p1_detail_sheet.dart';
+import 'traffic_light.dart';
 
 /// Pillanatnyi teljesítmény a P1 mérőről: az összes és a három fázis külön (feszültséggel és
 /// árammal, ha a mérő adja). Amíg a képernyő látszik, ötmásodpercenként frissül.
@@ -58,6 +61,14 @@ class _P1LiveCardState extends State<P1LiveCard> {
     }
   }
 
+  Level _lvl((String, double, double?, double?) p) {
+    // az áram a mérvadó, ha a mérő adja, különben a teljesítmény
+    final a = p.$4;
+    return a != null
+        ? currentLevel(a, widget.meter.maxCurrentA)
+        : powerLevel(p.$2, widget.meter.maxCurrentA);
+  }
+
   String _power(double w) {
     final a = w.abs();
     return a >= 1000 ? '${fmtNum(w / 1000, 2)} kW' : '${fmtNum(w, 0)} W';
@@ -71,20 +82,18 @@ class _P1LiveCardState extends State<P1LiveCard> {
 
     final total = d?.number('active_power_w');
     final phases = <(String, double, double?, double?)>[
-      for (final n in [1, 2, 3])
-        if (d?.number('active_power_l${n}_w') != null)
-          (
-            'L$n',
-            d!.number('active_power_l${n}_w')!,
-            d.number('active_voltage_l${n}_v'),
-            d.number('active_current_l${n}_a'),
-          ),
+      for (final p in d?.phaseReadings(widget.meter.phases) ?? const <PhaseReading>[])
+        if (p.watts != null) ('L${p.n}', p.watts!, p.volts, p.amps),
     ];
-    final maxAbs = phases.fold<double>(0, (m, p) => p.$2.abs() > m ? p.$2.abs() : m);
-    final scale = maxAbs < 2000 ? 2000.0 : maxAbs * 1.15;
+    final maxA = widget.meter.maxCurrentA;
+    // a sáv teljes hossza a névleges fázisteljesítmény 120%-a, így a túllépés is látszik
+    final scale = maxA * kNominalVoltage * 1.2;
 
     return Card(
-      child: Padding(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => showP1Details(context, widget.meter, _data),
+        child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,12 +149,17 @@ class _P1LiveCardState extends State<P1LiveCard> {
                     children: [
                       SizedBox(width: 28, child: Text(p.$1, style: theme.textTheme.labelLarge)),
                       Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: LinearProgressIndicator(
-                            minHeight: 12,
-                            value: (p.$2.abs() / scale).clamp(0.0, 1.0).toDouble(),
-                            color: p.$2 < 0 ? scheme.tertiary : scheme.primary,
+                        child: GlowBox(
+                          active: _lvl(p) == Level.over,
+                          padding: const EdgeInsets.all(2),
+                          borderRadius: BorderRadius.circular(8),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              minHeight: 12,
+                              value: (p.$2.abs() / scale).clamp(0.0, 1.0).toDouble(),
+                              color: levelColor(_lvl(p), context),
+                            ),
                           ),
                         ),
                       ),
@@ -177,11 +191,12 @@ class _P1LiveCardState extends State<P1LiveCard> {
                 Text('A mérő nem ad pillanatnyi teljesítményt.', style: theme.textTheme.bodySmall),
               const SizedBox(height: 6),
               Text(
-                'Frissítve: ${DateFormat('HH:mm:ss').format(d.at)}  ·  5 másodpercenként',
+                'Frissítve: ${DateFormat('HH:mm:ss').format(d.at)}  ·  5 másodpercenként  ·  koppints a részletekért',
                 style: theme.textTheme.bodySmall,
               ),
             ],
           ],
+        ),
         ),
       ),
     );

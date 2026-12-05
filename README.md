@@ -186,3 +186,12 @@ az Ollamán/szerveren futtatva csak a végpontnál kell megadni.
 - A képi azonosítás az egész kép ujjlenyomatán alapul: ugyanabból a szögből, hasonló
   fényben készült fotókon működik jól. Ha nem, a vonalkód a megbízható út.
 - Később: saját TFLite számjegy-osztályozó a telefonra (az exportált adathalmazból tanítva) az offline pontosság javítására.
+
+## P1 részletező ablak (fázisonként)
+
+Villanyóránál, ha van P1 cím, az aktuális fogyasztás kártyára koppintva megnyílik egy ablak: fázisonként
+teljesítmény (W), áram (A) és feszültség (V), mindegyik saját szemaforral (3x3). Az óra szerkesztésénél
+állítható a fázisok száma (1/3) és a fázisonkénti névleges áram (A, pl. 16).
+- Áram és teljesítmény: a névleges 90% alatt zöld, 90-100% sárga, fölötte piros, pirosan lüktető fénnyel (glow).
+- Feszültség: 230 V +-5% zöld, +-10% sárga, azon kívül piros.
+- Ha a mérő nem ad áramot, az a teljesítményből és feszültségből számolt (a kijelzőn: ≈).

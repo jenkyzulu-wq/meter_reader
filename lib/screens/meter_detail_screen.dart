@@ -188,7 +188,7 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
               MaterialPageRoute(builder: (_) => MeterEditScreen(meter: meter)),
             ),
           ),
-          if (meter.hasP1) ...[
+          if (meter.hasP1 && meter.type == 'electric') ...[
             const SizedBox(height: 8),
             P1LiveCard(meter: meter),
           ],

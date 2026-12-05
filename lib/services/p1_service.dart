@@ -24,6 +24,17 @@ class P1Page {
   const P1Page(this.code, this.label, this.unit, this.field, this.decimals, {this.tariff});
 }
 
+/// Egy fázis pillanatnyi értékei. Ha a mérő nem ad áramot, a teljesítményből és a
+/// feszültségből becsüljük ([currentDerived]).
+class PhaseReading {
+  final int n;
+  final double? watts;
+  final double? volts;
+  final double? amps;
+  final bool currentDerived;
+  const PhaseReading(this.n, this.watts, this.volts, this.amps, this.currentDerived);
+}
+
 class P1Data {
   final Map<String, dynamic> json;
   final DateTime at;
@@ -53,6 +64,31 @@ class P1Data {
     json.forEach((k, v) {
       if (v is num) out[k] = v.toDouble();
     });
+    return out;
+  }
+
+  double? _first(List<String> keys) {
+    for (final k in keys) {
+      final v = number(k);
+      if (v != null) return v;
+    }
+    return null;
+  }
+
+  /// A fázisok értékei (egyfázisú mérőnél csak az 1. fázis).
+  List<PhaseReading> phaseReadings(int count) {
+    final out = <PhaseReading>[];
+    for (var n = 1; n <= count; n++) {
+      final w = _first(['active_power_l${n}_w', if (count == 1) 'active_power_w']);
+      final v = _first(['active_voltage_l${n}_v', if (n == 1) 'active_voltage_v']);
+      var a = _first(['active_current_l${n}_a', if (n == 1) 'active_current_a']);
+      var derived = false;
+      if (a == null && w != null) {
+        a = w.abs() / (v ?? 230.0);
+        derived = true;
+      }
+      out.add(PhaseReading(n, w, v, a, derived));
+    }
     return out;
   }
 

@@ -15,7 +15,7 @@ class Db {
     final dir = await getDatabasesPath();
     return openDatabase(
       p.join(dir, 'meter_reader.db'),
-      version: 6,
+      version: 7,
       onCreate: (d, v) async {
         await d.execute('''
           CREATE TABLE meters(
@@ -42,7 +42,9 @@ class Db {
             p1_host TEXT,
             p1_path TEXT NOT NULL DEFAULT '/api/v1/data',
             p1_field TEXT NOT NULL DEFAULT 'total_power_import_kwh',
-            p1_auto INTEGER NOT NULL DEFAULT 0
+            p1_auto INTEGER NOT NULL DEFAULT 0,
+            phases INTEGER NOT NULL DEFAULT 3,
+            max_current_a REAL NOT NULL DEFAULT 16
           )''');
         await d.execute('''
           CREATE TABLE meter_refs(
@@ -120,6 +122,11 @@ class Db {
           await d.execute("ALTER TABLE meters ADD COLUMN p1_path TEXT NOT NULL DEFAULT '/api/v1/data'");
           await d.execute("ALTER TABLE meters ADD COLUMN p1_field TEXT NOT NULL DEFAULT 'total_power_import_kwh'");
           await d.execute('ALTER TABLE meters ADD COLUMN p1_auto INTEGER NOT NULL DEFAULT 0');
+        }
+        // v6 -> v7: fázisok száma és névleges áram
+        if (oldV < 7) {
+          await d.execute('ALTER TABLE meters ADD COLUMN phases INTEGER NOT NULL DEFAULT 3');
+          await d.execute('ALTER TABLE meters ADD COLUMN max_current_a REAL NOT NULL DEFAULT 16');
         }
       },
     );
