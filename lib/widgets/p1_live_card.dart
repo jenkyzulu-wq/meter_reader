@@ -83,7 +83,7 @@ class _P1LiveCardState extends State<P1LiveCard> {
     final total = d?.number('active_power_w');
     final phases = <(String, double, double?, double?)>[
       for (final p in d?.phaseReadings(widget.meter.phases) ?? const <PhaseReading>[])
-        if (p.watts != null) ('L${p.n}', p.watts!, p.volts, p.amps),
+        if (p.calcWatts != null) ('L${p.n}', p.calcWatts!, p.volts, p.amps),
     ];
     final maxA = widget.meter.maxCurrentA;
     // a sáv teljes hossza a névleges fázisteljesítmény 120%-a, így a túllépés is látszik

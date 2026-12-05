@@ -33,6 +33,15 @@ class PhaseReading {
   final double? amps;
   final bool currentDerived;
   const PhaseReading(this.n, this.watts, this.volts, this.amps, this.currentDerived);
+
+  /// Fázisteljesítmény P = U x I, ha a feszültség és az áram is megvan; különben a mért érték.
+  /// Az előjelet (betáplálás) a mért teljesítményből vesszük át.
+  double? get calcWatts {
+    final a = amps, v = volts;
+    if (a == null || v == null) return watts;
+    final p = a.abs() * v;
+    return (watts != null && watts! < 0) ? -p : p;
+  }
 }
 
 class P1Data {

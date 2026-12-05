@@ -86,8 +86,8 @@ class _P1DetailSheetState extends State<_P1DetailSheet> {
     final d = _data;
     final phases = d?.phaseReadings(m.phases) ?? const <PhaseReading>[];
     final total = d?.number('active_power_w') ??
-        (phases.isNotEmpty && phases.every((p) => p.watts != null)
-            ? phases.fold<double>(0, (s, p) => s + p.watts!)
+        (phases.isNotEmpty && phases.every((p) => p.calcWatts != null)
+            ? phases.fold<double>(0, (s, p) => s + p.calcWatts!)
             : null);
     final totalLevel = powerLevel(total, m.maxCurrentA, phases: m.phases);
     final maxKw = m.maxCurrentA * kNominalVoltage * m.phases / 1000;
@@ -213,18 +213,18 @@ class _P1DetailSheetState extends State<_P1DetailSheet> {
     final ratedW = m.maxCurrentA * kNominalVoltage;
     return [
       _gaugeRow(context, 'Teljesítmény (W)', ps, (p) {
-        final lv = powerLevel(p.watts, m.maxCurrentA);
+        final lv = powerLevel(p.calcWatts, m.maxCurrentA);
         return _cell(
           context,
           p,
           Gauge(
-            value: p.watts?.abs(),
+            value: p.calcWatts?.abs(),
             min: 0,
             max: ratedW * 1.2,
             zones: ratedZones(ratedW),
             semanticsLabel: 'L${p.n} teljesítmény: ${levelText(lv)}',
           ),
-          p.watts == null ? '–' : powerText(p.watts!),
+          p.calcWatts == null ? '–' : powerText(p.calcWatts!),
           lv,
         );
       }),
