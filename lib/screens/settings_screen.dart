@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../services/ai_service.dart';
+import '../services/scan_feedback.dart';
 import '../settings.dart';
 import '../theme.dart';
 
@@ -265,6 +266,99 @@ class _SettingsScreenState extends State<SettingsScreen> {
               icon: const Icon(Icons.add),
               label: const Text('Új végpont'),
               onPressed: () => _editProfile(app, null),
+            ),
+          ),
+          const Divider(height: 32),
+          Text('Beolvasás', style: Theme.of(context).textTheme.titleMedium),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Automatikus beolvasás a kamerával'),
+            subtitle: const Text(
+                'A kamera nézet folyamatosan mintát vesz a keretből fotógomb nélkül; ha az '
+                'olvasatok közül elég sok megegyezik, a beolvasás kész. A fotógomb továbbra is '
+                'használható.'),
+            value: s.liveScan,
+            onChanged: (v) {
+              setState(() => s.liveScan = v);
+              app.saveSettings();
+            },
+          ),
+          Text('Egyező olvasatok száma: ${s.liveAgree}'),
+          Slider(
+            min: 2,
+            max: 6,
+            divisions: 4,
+            label: '${s.liveAgree}',
+            value: s.liveAgree.clamp(2, 6).toDouble(),
+            onChanged: (v) => setState(() => s.liveAgree = v.round()),
+            onChangeEnd: (_) => app.saveSettings(),
+          ),
+          const Text('Több egyezés megbízhatóbb, de tovább tart.'),
+          const SizedBox(height: 8),
+          Text('Szünet két mintavétel között: ${(s.liveIntervalMs / 1000).toStringAsFixed(1).replaceAll('.', ',')} mp'),
+          Slider(
+            min: 0,
+            max: 3000,
+            divisions: 30,
+            label: '${(s.liveIntervalMs / 1000).toStringAsFixed(1).replaceAll('.', ',')} mp',
+            value: s.liveIntervalMs.clamp(0, 3000).toDouble(),
+            onChanged: (v) => setState(() => s.liveIntervalMs = v.round()),
+            onChangeEnd: (_) => app.saveSettings(),
+          ),
+          const Text('Egy mintavétel maga is eltart egy darabig (kép készítése és felismerés), '
+              'ehhez jön ez a szünet. 0-nál a lehető leggyakoribb a mintavétel, de a telefon '
+              'jobban melegszik és gyorsabban fogy az akku.'),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Képjavítás az offline felismeréshez'),
+            subtitle: const Text(
+                'Kontrasztosabb, színcsatornánként szűrt képváltozatokat is felismer, és '
+                'számjegyenként szavaztat. Segít a piros számjegyeknél, de mintavételenként '
+                'lassabb.'),
+            value: s.enhanceOcr,
+            onChanged: (v) {
+              setState(() => s.enhanceOcr = v);
+              app.saveSettings();
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Összefoglaló ablak mentés után'),
+            subtitle: const Text(
+                'Minden jóváhagyott mérés után megmutatja, mi változott az előző méréshez '
+                'képest, nőtt vagy csökkent-e a fogyasztás az utolsó napon, és hol tart az '
+                'elszámolási időszak.'),
+            value: s.showSummary,
+            onChanged: (v) {
+              setState(() => s.showSummary = v);
+              app.saveSettings();
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Rezgés sikeres beolvasáskor'),
+            value: s.feedbackVibrate,
+            onChanged: (v) {
+              setState(() => s.feedbackVibrate = v);
+              app.saveSettings();
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Hang (pityegés) sikeres beolvasáskor'),
+            subtitle: const Text('A média hangerővel szólal meg.'),
+            value: s.feedbackBeep,
+            onChanged: (v) {
+              setState(() => s.feedbackBeep = v);
+              app.saveSettings();
+            },
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Kipróbálás'),
+              onPressed: () => ScanFeedback.success(s),
             ),
           ),
           const Divider(height: 32),

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../format.dart';
 import '../models.dart';
 import '../services/billing.dart';
+import 'chart_tooltip.dart';
 
 /// Az óra aktuális elszámolási időszakának állása: fogyasztás a fordulónap óta,
 /// egyenleg az átalányhoz képest, várható időszak végi állás és grafikon.
@@ -347,6 +348,12 @@ class _BillingChart extends StatelessWidget {
       maxY = max(maxY, s.y);
     }
     final first = stats.periodStart;
+    final names = <String>[
+      'Tényleges',
+      if (projection.length > 1) 'Előrejelzés',
+      if (advance.isNotEmpty) 'Átalány',
+    ];
+    final unit = stats.meter.unit;
     final interval = max(1.0, (stats.totalDays / 4).roundToDouble());
 
     return LineChart(
@@ -355,6 +362,12 @@ class _BillingChart extends StatelessWidget {
         maxX: stats.totalDays,
         minY: 0,
         maxY: maxY * 1.1,
+        lineTouchData: ChartTooltip.line(context, (s) {
+          final date = first.add(Duration(hours: (s.x * 24).round()));
+          final name = s.barIndex < names.length ? names[s.barIndex] : '';
+          final val = money ? fmtMoney(s.y) : '${fmtNum(s.y, 1)} $unit';
+          return '${DateFormat('yyyy.MM.dd').format(date)}\n$name: $val';
+        }),
         extraLinesData: ExtraLinesData(
           verticalLines: [
             VerticalLine(

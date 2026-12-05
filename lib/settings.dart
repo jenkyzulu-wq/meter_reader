@@ -85,6 +85,16 @@ class Settings {
   int timeoutSec;
   bool autoProcess;
   double matchThreshold;
+  bool liveScan; // a kamera folyamatosan mintát vesz, fotó nélkül
+  bool feedbackVibrate; // rezgés sikeres beolvasáskor
+  bool feedbackBeep; // pityegés sikeres beolvasáskor
+  int liveIntervalMs; // szünet két élő mintavétel között
+  bool enhanceOcr; // képjavított, többváltozatos offline felismerés
+  bool showSummary; // statisztikai összefoglaló ablak sikeres mentés után
+  int chartReadDays; // a mérőállás diagram időszaka
+  int chartBarDays; // a fogyasztás diagram időszaka
+  int statDays; // a statisztikák és diagramok időszaka napokban (2..365)
+  int liveAgree; // ennyi egyező olvasat kell az automatikus elfogadáshoz
   bool aiUseCrop; // az AI-nak a kivágott számsort küldjük (nem a teljes képet)
 
   // Megjelenés
@@ -107,6 +117,16 @@ class Settings {
     this.autoProcess = false,
     this.matchThreshold = 0.78,
     this.aiUseCrop = true,
+    this.liveScan = true,
+    this.liveAgree = 3,
+    this.statDays = 30,
+    this.chartReadDays = 30,
+    this.chartBarDays = 30,
+    this.showSummary = true,
+    this.liveIntervalMs = 300,
+    this.enhanceOcr = true,
+    this.feedbackVibrate = true,
+    this.feedbackBeep = true,
     this.themeMode = 'system',
     this.paletteIndex = 0,
     this.amoled = false,
@@ -144,6 +164,16 @@ class Settings {
         'autoAiVerify': autoProcess,
         'matchThreshold': matchThreshold,
         'aiUseCrop': aiUseCrop,
+        'liveScan': liveScan,
+        'liveAgree': liveAgree,
+        'statDays': statDays,
+        'chartReadDays': chartReadDays,
+        'chartBarDays': chartBarDays,
+        'showSummary': showSummary,
+        'liveIntervalMs': liveIntervalMs,
+        'enhanceOcr': enhanceOcr,
+        'feedbackVibrate': feedbackVibrate,
+        'feedbackBeep': feedbackBeep,
         'themeMode': themeMode,
         'paletteIndex': paletteIndex,
         'amoled': amoled,
@@ -165,6 +195,16 @@ class Settings {
         autoProcess: (j['autoAiVerify'] as bool?) ?? false,
         matchThreshold: (j['matchThreshold'] as num?)?.toDouble() ?? 0.78,
         aiUseCrop: (j['aiUseCrop'] as bool?) ?? true,
+        liveScan: (j['liveScan'] as bool?) ?? true,
+        feedbackVibrate: (j['feedbackVibrate'] as bool?) ?? true,
+        feedbackBeep: (j['feedbackBeep'] as bool?) ?? true,
+        liveIntervalMs: ((j['liveIntervalMs'] as num?)?.toInt() ?? 300).clamp(0, 5000).toInt(),
+        enhanceOcr: (j['enhanceOcr'] as bool?) ?? true,
+        showSummary: (j['showSummary'] as bool?) ?? true,
+        chartReadDays: ((j['chartReadDays'] as num?)?.toInt() ?? 30).clamp(1, 36500).toInt(),
+        chartBarDays: ((j['chartBarDays'] as num?)?.toInt() ?? 30).clamp(1, 36500).toInt(),
+        statDays: ((j['statDays'] as num?)?.toInt() ?? 30).clamp(1, 36500).toInt(),
+        liveAgree: ((j['liveAgree'] as num?)?.toInt() ?? 3).clamp(2, 6).toInt(),
         themeMode: (j['themeMode'] as String?) ?? 'system',
         paletteIndex: (j['paletteIndex'] as int?) ?? 0,
         amoled: (j['amoled'] as bool?) ?? false,

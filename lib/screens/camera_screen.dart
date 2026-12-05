@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -8,12 +9,21 @@ import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../services/image_prep.dart';
+import '../services/scan_feedback.dart';
 
 /// A kameranézet eredménye: a teljes fotó és (ha keretből készült) a számsor helye.
 class CaptureResult {
   final String path;
   final CropFraction? crop;
   const CaptureResult(this.path, this.crop);
+}
+
+/// Egy élő mintavétel szavazata: a beolvasott érték és a hozzá tartozó képkocka.
+class _Vote {
+  final String key;
+  final String path;
+  final CropFraction crop;
+  const _Vote(this.key, this.path, this.crop);
 }
 
 /// Saját kameranézet fektetett téglalap kerettel. A keret húzható és
@@ -40,6 +50,15 @@ class _CameraScreenState extends State<CameraScreen>
 
   late final AnimationController _scan;
 
+  // Élő beolvasás: folyamatos mintavétel, N egyező olvasat után kész.
+  bool _live = true;
+  bool _liveRunning = false;
+  bool _stepping = false;
+  bool _done = false;
+  int? _lockedMeterId; // null = automatikus azonosítás
+  final List<_Vote> _votes = [];
+  String _liveText = 'Tartsd stabilan a számsort a keretben';
+
   /// A keret magassága / szélessége (fektetett téglalap).
   static const double _aspect = 0.30;
 
@@ -52,6 +71,7 @@ class _CameraScreenState extends State<CameraScreen>
     _cx = s.frameCx;
     _cy = s.frameCy;
     _fw = s.frameW;
+    _live = s.liveScan;
     _scan = AnimationController(vsync: this, duration: const Duration(milliseconds: 2200));
     _initCamera();
   }
@@ -69,6 +89,8 @@ class _CameraScreenState extends State<CameraScreen>
 
   @override
   void dispose() {
+    _live = false;
+    _clearVotes();
     WidgetsBinding.instance.removeObserver(this);
     _scan.dispose();
     _controller?.dispose();
@@ -118,6 +140,7 @@ class _CameraScreenState extends State<CameraScreen>
         _controller = c;
         _torch = false;
       });
+      if (_live) unawaited(_liveLoop());
     } on CameraException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -140,6 +163,7 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   void _pan(DragUpdateDetails d, Size s) {
+    _clearVotes();
     setState(() {
       _cx += d.delta.dx / s.width;
       _cy += d.delta.dy / s.height;
@@ -147,6 +171,146 @@ class _CameraScreenState extends State<CameraScreen>
       _cx = r.center.dx / s.width;
       _cy = r.center.dy / s.height;
     });
+  }
+
+  CropFraction _cropFraction() {
+    final size = _previewSize;
+    final r = _frameRect(size);
+    double clamp01(double v) => v.clamp(0.0, 1.0).toDouble();
+    return CropFraction(
+      clamp01(r.left / size.width),
+      clamp01(r.top / size.height),
+      clamp01(r.width / size.width),
+      clamp01(r.height / size.height),
+    );
+  }
+
+  void _saveFrame() {
+    final s = context.read<AppState>().settings;
+    s.frameCx = _cx;
+    s.frameCy = _cy;
+    s.frameW = _fw;
+    unawaited(s.save());
+  }
+
+  void _deleteQuiet(String path) {
+    try {
+      File(path).deleteSync();
+    } catch (_) {}
+  }
+
+  void _clearVotes() {
+    for (final v in _votes) {
+      _deleteQuiet(v.path);
+    }
+    _votes.clear();
+  }
+
+  /// A keret vagy az óra változásakor a korábbi olvasatok már nem érvényesek.
+  void _resetVotes() {
+    _clearVotes();
+    if (mounted) {
+      setState(() => _liveText = 'Tartsd stabilan a számsort a keretben');
+    }
+  }
+
+  void _setLive(bool v) {
+    setState(() => _live = v);
+    final s = context.read<AppState>().settings;
+    s.liveScan = v;
+    unawaited(s.save());
+    if (v) {
+      unawaited(_liveLoop());
+    } else {
+      _resetVotes();
+    }
+  }
+
+  /// Folyamatos mintavétel: kb. másodpercenként egy képkocka, a keretből olvasott
+  /// számmal. Ha az utolsó néhány olvasatból elég sok megegyezik, a beolvasás kész.
+  Future<void> _liveLoop() async {
+    if (_liveRunning) return;
+    _liveRunning = true;
+    try {
+      while (mounted && _live && !_done) {
+        final c = _controller;
+        if (c == null || !c.value.isInitialized || _busy || _previewSize.isEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          continue;
+        }
+        _stepping = true;
+        try {
+          await _liveStep(c);
+        } catch (_) {
+          // egy elhibázott minta nem baj, jön a következő
+        } finally {
+          _stepping = false;
+        }
+        if (!mounted) break;
+        final pause = context.read<AppState>().settings.liveIntervalMs;
+        await Future<void>.delayed(Duration(milliseconds: pause));
+      }
+    } finally {
+      _liveRunning = false;
+    }
+  }
+
+  Future<void> _liveStep(CameraController c) async {
+    final app = context.read<AppState>();
+    final need = app.settings.liveAgree;
+    final crop = _cropFraction();
+    final shot = await c.takePicture();
+    LiveSample sample;
+    try {
+      sample = await app.sampleFrame(shot.path, crop, lockedMeterId: _lockedMeterId);
+    } catch (_) {
+      _deleteQuiet(shot.path);
+      rethrow;
+    }
+    // közben megváltozhatott a keret, az óra vagy a mód: az ilyen minta eldobandó
+    final cropNow = _cropFraction();
+    final stale = !mounted ||
+        !_live ||
+        _done ||
+        (cropNow.x - crop.x).abs() > 0.002 ||
+        (cropNow.y - crop.y).abs() > 0.002 ||
+        (cropNow.w - crop.w).abs() > 0.002;
+    if (stale) {
+      _deleteQuiet(shot.path);
+      return;
+    }
+
+    if (sample.meterId == null) {
+      _deleteQuiet(shot.path);
+      setState(() => _liveText =
+          'Nem ismerem fel az órát. Válaszd ki felül, vagy készíts fotót.');
+      return;
+    }
+    final meter = app.meterById(sample.meterId);
+    if (sample.value == null || meter == null) {
+      _deleteQuiet(shot.path);
+      setState(() => _liveText = 'Nem látok számot: menj közelebb, vagy javíts a fényen');
+      return;
+    }
+
+    final key = '${sample.meterId}:${sample.value!.toStringAsFixed(meter.decDigits)}';
+    _votes.add(_Vote(key, shot.path, crop));
+    final window = need + 2;
+    while (_votes.length > window) {
+      _deleteQuiet(_votes.removeAt(0).path);
+    }
+    final same = _votes.where((v) => v.key == key).length;
+    setState(() => _liveText = '${meter.format(sample.value!)} ${meter.unit}   ($same/$need)');
+
+    if (same >= need) {
+      final chosen = _votes.lastWhere((v) => v.key == key);
+      _votes.remove(chosen); // ezt nem töröljük, ez lesz a fotó
+      _done = true;
+      unawaited(ScanFeedback.success(app.settings));
+      _clearVotes();
+      _saveFrame();
+      if (mounted) Navigator.pop(context, CaptureResult(chosen.path, chosen.crop));
+    }
   }
 
   Future<void> _toggleTorch() async {
@@ -164,22 +328,19 @@ class _CameraScreenState extends State<CameraScreen>
     if (c == null || _busy || size.isEmpty) return;
     setState(() => _busy = true);
     try {
+      // egy éppen futó élő mintavételt megvárunk, mert a kamera egyszerre egy képet készít
+      var waited = 0;
+      while (_stepping && waited < 6000) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        waited += 50;
+      }
       HapticFeedback.mediumImpact();
       final file = await c.takePicture();
-      final r = _frameRect(size);
-      double clamp01(double v) => v.clamp(0.0, 1.0).toDouble();
-      final crop = CropFraction(
-        clamp01(r.left / size.width),
-        clamp01(r.top / size.height),
-        clamp01(r.width / size.width),
-        clamp01(r.height / size.height),
-      );
+      final crop = _cropFraction();
       if (!mounted) return;
-      final s = context.read<AppState>().settings;
-      s.frameCx = _cx;
-      s.frameCy = _cy;
-      s.frameW = _fw;
-      unawaited(s.save());
+      _done = true;
+      _clearVotes();
+      _saveFrame();
       Navigator.pop(context, CaptureResult(file.path, crop));
     } catch (e) {
       if (mounted) {
@@ -222,10 +383,10 @@ class _CameraScreenState extends State<CameraScreen>
                 left: 0,
                 right: 0,
                 top: (rect.bottom + 10).clamp(0.0, size.height - 24).toDouble(),
-                child: const Text(
-                  'Illeszd a számsort a keretbe',
+                child: Text(
+                  _live ? _liveText : 'Illeszd a számsort a keretbe, majd fotózz',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
@@ -316,6 +477,23 @@ class _CameraScreenState extends State<CameraScreen>
                       style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
                     ),
                   ),
+                  PopupMenuButton<int>(
+                    tooltip: 'Melyik órát olvassam?',
+                    icon: Icon(_lockedMeterId == null ? Icons.auto_awesome : Icons.speed,
+                        color: Colors.white),
+                    onSelected: (v) {
+                      setState(() => _lockedMeterId = v == 0 ? null : v);
+                      _clearVotes();
+                    },
+                    itemBuilder: (ctx) {
+                      final ms = context.read<AppState>().meters;
+                      return [
+                        const PopupMenuItem(value: 0, child: Text('Automatikus felismerés')),
+                        for (final m in ms)
+                          PopupMenuItem(value: m.id!, child: Text(m.name)),
+                      ];
+                    },
+                  ),
                   IconButton(
                     tooltip: _torch ? 'Zseblámpa ki' : 'Zseblámpa be',
                     color: Colors.white,
@@ -344,7 +522,10 @@ class _CameraScreenState extends State<CameraScreen>
                       value: _fw.clamp(0.5, 0.96).toDouble(),
                       min: 0.5,
                       max: 0.96,
-                      onChanged: (v) => setState(() => _fw = v),
+                      onChanged: (v) {
+                        _clearVotes();
+                        setState(() => _fw = v);
+                      },
                     ),
                   ),
                   const Icon(Icons.crop_free, color: Colors.white70, size: 20),
@@ -363,7 +544,14 @@ class _CameraScreenState extends State<CameraScreen>
                     onPressed: _gallery,
                   ),
                   _shutter(),
-                  const SizedBox(width: 56),
+                  IconButton.filledTonal(
+                    tooltip: _live ? 'Automatikus beolvasás ki' : 'Automatikus beolvasás be',
+                    iconSize: 28,
+                    isSelected: _live,
+                    icon: const Icon(Icons.motion_photos_off),
+                    selectedIcon: const Icon(Icons.motion_photos_on),
+                    onPressed: () => _setLive(!_live),
+                  ),
                 ],
               ),
             ),

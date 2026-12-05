@@ -16,6 +16,14 @@ import 'services/local_ocr.dart';
 import 'services/meter_matcher.dart';
 import 'settings.dart';
 
+/// Egy élő mintavétel eredménye (az azonosított óra és az olvasott érték).
+class LiveSample {
+  final int? meterId;
+  final double? value;
+  final String raw;
+  const LiveSample(this.meterId, this.value, this.raw);
+}
+
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Settings settings = Settings.defaults();
   List<Meter> meters = [];
@@ -212,8 +220,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       ocrText: fullText.text,
     );
     final meter = meterById(match.meterId);
-    final digitsSource = cropPath != null ? await LocalOcr.recognize(cropPath) : fullText;
-    final local = LocalOcr.digitsFrom(digitsSource, meter);
+    final local = cropPath != null
+        ? await LocalOcr.read(cropPath, meter, enhance: settings.enhanceOcr)
+        : LocalOcr.digitsFrom(fullText, meter);
 
     final r = Reading(
       meterId: match.meterId,
@@ -235,13 +244,43 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return r;
   }
 
+  /// Egy élő mintavétel: a keret tartalmából olvas számot. Amíg nincs rögzített óra,
+  /// a teljes képről azonosítja (vonalkód, gyári szám, kép); ha csak egy óra van, azt használja.
+  Future<LiveSample> sampleFrame(String srcPath, CropFraction crop, {int? lockedMeterId}) async {
+    final locked = meterById(lockedMeterId) ?? (meters.length == 1 ? meters.first : null);
+    final prep = await ImagePrep.prepare(srcPath, crop: crop, cropOnly: locked != null);
+    if (prep == null || prep.crop == null) return const LiveSample(null, null, '');
+    final tmp = await getTemporaryDirectory();
+    final cropFile = File(p.join(tmp.path, 'live_crop.jpg'));
+    await cropFile.writeAsBytes(prep.crop!);
+
+    var meter = locked;
+    if (meter == null) {
+      final fullFile = File(p.join(tmp.path, 'live_full.jpg'));
+      await fullFile.writeAsBytes(prep.full);
+      final text = await LocalOcr.recognize(fullFile.path);
+      final match = await MeterMatcher.identify(
+        fullFile.path,
+        meters,
+        refs,
+        settings.matchThreshold,
+        ocrText: text.text,
+      );
+      meter = meterById(match.meterId);
+    }
+    if (meter == null) return const LiveSample(null, null, '');
+    final local = await LocalOcr.read(cropFile.path, meter, enhance: settings.enhanceOcr);
+    return LiveSample(meter.id, local.value, local.raw);
+  }
+
   Future<void> assignMeter(Reading r, int? meterId) async {
     r.meterId = meterId;
     r.matchMethod = meterId == null ? null : 'manual';
     r.matchScore = null;
     final meter = meterById(meterId);
     if (meter != null) {
-      final local = await LocalOcr.read(r.cropPath ?? r.imagePath, meter);
+      final local = await LocalOcr.read(r.cropPath ?? r.imagePath, meter,
+          enhance: settings.enhanceOcr && r.cropPath != null);
       r.localValue = local.value;
       r.localRaw = local.raw;
       if (r.aiStatus == 'none' && settings.autoProcess && settings.active != null) {

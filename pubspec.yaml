@@ -11,7 +11,6 @@ dependencies:
     sdk: flutter
   provider: ^6.1.2
   sqflite: ^2.3.3
-  sqflite_common_ffi: ^2.3.3
   path_provider: ^2.1.4
   path: ^1.9.0
   shared_preferences: ^2.3.2
@@ -24,6 +23,8 @@ dependencies:
   fl_chart: ^0.69.0
   intl: ^0.19.0
   share_plus: ^10.0.0
+  vibration: ^3.0.0
+  audioplayers: ^6.1.0
 
 dev_dependencies:
   flutter_test:

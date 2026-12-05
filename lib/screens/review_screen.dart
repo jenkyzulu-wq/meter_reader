@@ -7,6 +7,7 @@ import '../app_state.dart';
 import '../models.dart';
 import '../services/serial_finder.dart';
 import '../widgets/odometer.dart';
+import '../widgets/reading_summary.dart';
 import 'home_screen.dart' show dateTimeFmt;
 import 'meter_edit_screen.dart';
 
@@ -96,6 +97,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       if (ok != true) return;
     }
     await app.confirm(r, v);
+    if (mounted && app.settings.showSummary) await showReadingSummary(context, app, r);
     if (mounted) Navigator.pop(context);
   }
 

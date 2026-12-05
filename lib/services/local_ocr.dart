@@ -1,6 +1,11 @@
+import 'dart:io';
+
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../models.dart';
+import 'image_prep.dart';
 
 class OcrLine {
   final String text;
@@ -134,6 +139,108 @@ class LocalOcr {
     return LocalOcrResult(null, cleaned.join(' | '));
   }
 
-  static Future<LocalOcrResult> read(String path, Meter? meter) async =>
-      digitsFrom(await recognize(path), meter);
+  /// Több képet ugyanazzal a felismerővel dolgoz fel (gyorsabb, mint képenként újat nyitni).
+  static Future<List<OcrText>> recognizeMany(List<String> paths) async {
+    final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
+    final out = <OcrText>[];
+    try {
+      for (final path in paths) {
+        try {
+          final t = await recognizer.processImage(InputImage.fromFilePath(path));
+          final lines = <OcrLine>[];
+          for (final b in t.blocks) {
+            for (final l in b.lines) {
+              lines.add(OcrLine(l.text, l.boundingBox.left, l.boundingBox.top));
+            }
+          }
+          out.add(OcrText(t.text, lines));
+        } catch (_) {
+          out.add(OcrText.empty);
+        }
+      }
+    } finally {
+      await recognizer.close();
+    }
+    return out;
+  }
+
+  /// A kivágott számsor olvasása. [enhance] esetén az eredeti mellett képjavított
+  /// változatokat (kontrasztnyújtás, zöld / piros csatorna, invertált) is felismer,
+  /// és a találatokat számjegyenként szavaztatja. A piros tizedes számjegyek így
+  /// sokkal megbízhatóbban jönnek ki, mint egyetlen szürkeárnyalatos képről.
+  static Future<LocalOcrResult> read(String path, Meter? meter, {bool enhance = false}) async {
+    if (!enhance || meter == null) return digitsFrom(await recognize(path), meter);
+
+    final tmp = await getTemporaryDirectory();
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final paths = <String>[path];
+    try {
+      final variants = await ImagePrep.enhancedVariants(path);
+      for (var i = 0; i < variants.length; i++) {
+        final f = File(p.join(tmp.path, 'ocr_var_${stamp}_$i.jpg'));
+        await f.writeAsBytes(variants[i]);
+        paths.add(f.path);
+      }
+      final texts = await recognizeMany(paths);
+      return consensus([for (final t in texts) digitsFrom(t, meter)], meter);
+    } finally {
+      for (final f in paths.skip(1)) {
+        try {
+          File(f).deleteSync();
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// Több felismerési eredményből egy: gördülő számjegyeknél számjegyenkénti szavazás
+  /// a teljes hosszúságú olvasatok között, LCD-nél a leggyakoribb érték. Döntetlennél a
+  /// korábbi (az eredeti képről származó) olvasat nyer.
+  static LocalOcrResult consensus(List<LocalOcrResult> results, Meter meter) {
+    if (meter.isLcd) {
+      final counts = <String, int>{};
+      final first = <String, LocalOcrResult>{};
+      for (final r in results) {
+        if (r.value == null) continue;
+        final k = r.value!.toStringAsFixed(meter.decDigits);
+        counts[k] = (counts[k] ?? 0) + 1;
+        first.putIfAbsent(k, () => r);
+      }
+      if (counts.isEmpty) return results.isEmpty ? LocalOcrResult(null, '') : results.first;
+      var bestK = counts.keys.first;
+      for (final k in counts.keys) {
+        if (counts[k]! > counts[bestK]!) bestK = k;
+      }
+      return first[bestK]!;
+    }
+
+    final total = meter.intDigits + meter.decDigits;
+    final full = [
+      for (final r in results)
+        if (r.value != null && r.raw.length == total) r.raw,
+    ];
+    if (full.isEmpty) {
+      for (final r in results) {
+        if (r.value != null) return r;
+      }
+      return results.isEmpty ? LocalOcrResult(null, '') : results.first;
+    }
+    final buf = StringBuffer();
+    for (var pos = 0; pos < total; pos++) {
+      final counts = List<int>.filled(10, 0);
+      for (final s in full) {
+        final d = int.tryParse(s[pos]);
+        if (d != null) counts[d]++;
+      }
+      var best = int.parse(full.first[pos]);
+      for (var d = 0; d < 10; d++) {
+        if (counts[d] > counts[best]) best = d;
+      }
+      buf.write(best);
+    }
+    final voted = buf.toString();
+    return LocalOcrResult(
+      meter.fromDigits(voted.substring(0, meter.intDigits), voted.substring(meter.intDigits)),
+      voted,
+    );
+  }
 }

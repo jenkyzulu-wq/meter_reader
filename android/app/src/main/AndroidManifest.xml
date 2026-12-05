@@ -2,7 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <application android:usesCleartextTraffic="true"
-        android:label="meter_reader"
+        android:label="ÓraLeolvasó"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

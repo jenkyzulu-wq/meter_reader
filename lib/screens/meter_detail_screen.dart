@@ -6,30 +6,118 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../format.dart';
 import '../models.dart';
 import '../services/stats.dart';
 import '../widgets/billing_card.dart';
-import 'home_screen.dart' show dateTimeFmt;
+import '../widgets/chart_tooltip.dart';
+import '../widgets/days_field.dart';
+import 'home_screen.dart' show dateTimeFmt, dateFmt;
 import 'meter_edit_screen.dart';
 import 'review_screen.dart';
 
-class MeterDetailScreen extends StatelessWidget {
+class MeterDetailScreen extends StatefulWidget {
   final int meterId;
   const MeterDetailScreen({super.key, required this.meterId});
 
-  String _n(double? v, {int dec = 2}) =>
-      v == null ? '–' : v.toStringAsFixed(dec).replaceAll('.', ',');
+  @override
+  State<MeterDetailScreen> createState() => _MeterDetailScreenState();
+}
+
+class _MeterDetailScreenState extends State<MeterDetailScreen> {
+  late int _statDays;
+  late int _readDays;
+  late int _barDays;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = context.read<AppState>().settings;
+    _statDays = s.statDays;
+    _readDays = s.chartReadDays;
+    _barDays = s.chartBarDays;
+  }
+
+  String _n(double? v, {int dec = 2}) => v == null ? '–' : fmtNum(v, dec);
+
+  String _signed(double v, int dec) => '${v >= 0 ? '+' : ''}${fmtNum(v, dec)}';
+
+  void _save() {
+    final app = context.read<AppState>();
+    app.settings.statDays = _statDays;
+    app.settings.chartReadDays = _readDays;
+    app.settings.chartBarDays = _barDays;
+    app.saveSettings();
+  }
+
+  List<Widget> _windowTiles(Meter meter, WindowStats w, int d) {
+    final u = meter.unit;
+    final price = meter.unitPrice;
+    final flat = meter.monthlyFlat;
+    final tiles = <Widget>[
+      _StatTile('Fogyasztás ($d nap)', '${_n(w.consumption)} $u'),
+      _StatTile('Napi átlag ($d nap)', '${_n(w.perDay, dec: 3)} $u'),
+      if (price != null) _StatTile('Költség ($d nap)', fmtMoney(w.consumption * price)),
+    ];
+    final dq = w.deltaQty;
+    if (dq != null) {
+      final pct = w.deltaPercent;
+      tiles.add(_StatTile(
+        'Az előző $d naphoz képest',
+        '${_signed(dq, 2)} $u',
+        sub: [
+          if (pct != null) '${_signed(pct, 1)} %',
+          if (price != null) fmtSignedMoney(dq * price),
+        ].join('  ·  '),
+      ));
+    } else {
+      tiles.add(_StatTile('Az előző $d naphoz képest', '–',
+          sub: 'nincs elég adat az előző időszakról'));
+    }
+    if (price != null && flat != null) {
+      // az átalány az ablak hosszára arányosítva (éves összeg / 365 * napok)
+      final flatN = flat * 12 * d / 365;
+      final diff = flatN - w.consumption * price;
+      tiles.add(_StatTile(
+        'Átalányhoz képest ($d nap)',
+        fmtSignedMoney(diff),
+        sub: diff >= 0
+            ? 'az átalány ${fmtMoney(flatN)}, ennyivel kevesebbet fogyasztottál'
+            : 'az átalány ${fmtMoney(flatN)}, ennyivel többet fogyasztottál',
+      ));
+    }
+    tiles.add(_StatTile('Éves becslés ($d napos ütemből)', '${_n(w.perDay * 365, dec: 1)} $u',
+        sub: price != null ? fmtMoney(w.perDay * 365 * price) : null));
+    return tiles;
+  }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final meter = app.meterById(meterId);
+    final meter = app.meterById(widget.meterId);
     if (meter == null) {
       return Scaffold(appBar: AppBar(), body: const Center(child: Text('Nincs ilyen óra')));
     }
-    final stats = MeterStats(app.confirmedFor(meterId));
+    final stats = MeterStats(app.confirmedFor(widget.meterId));
     final months = stats.months();
-    final all = app.readingsFor(meterId);
+    final all = app.readingsFor(widget.meterId);
+
+    // legfeljebb az első mérés napjáig lehet visszamenni
+    final maxDays = max(1, (stats.spanDays ?? 1).ceil());
+    int eff(int v) => v.clamp(1, maxDays).toInt();
+    final statD = eff(_statDays);
+    final readD = eff(_readDays);
+    final barD = eff(_barDays);
+
+    final w = stats.window(statD);
+    final wRead = stats.window(readD);
+    final bk = stats.buckets(barD);
+    final bucketKind = switch (bk.stepDays) {
+      1 => 'napi',
+      7 => 'heti',
+      _ => '30 napos szakaszok',
+    };
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -37,6 +125,7 @@ class MeterDetailScreen extends StatelessWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.edit),
+            tooltip: 'Óra szerkesztése',
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => MeterEditScreen(meter: meter)),
@@ -50,7 +139,7 @@ class MeterDetailScreen extends StatelessWidget {
           // --- Elszámolási időszak ---
           BillingCard(
             meter: meter,
-            confirmed: app.confirmedFor(meterId),
+            confirmed: app.confirmedFor(widget.meterId),
             onEdit: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => MeterEditScreen(meter: meter)),
@@ -58,15 +147,40 @@ class MeterDetailScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
 
-          // --- Statisztika ---
+          // --- Statisztika időszaka (egy sor) ---
+          if (stats.hasData) ...[
+            Row(
+              children: [
+                const Icon(Icons.date_range, size: 20),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Statisztika időszaka', style: theme.textTheme.titleSmall)),
+                DaysField(
+                  value: statD,
+                  max: maxDays,
+                  onChanged: (v) {
+                    setState(() => _statDays = v);
+                    _save();
+                  },
+                ),
+              ],
+            ),
+            if (w != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 28, bottom: 4),
+                child: Text(
+                  '${dateFmt.format(w.start)} – ${dateFmt.format(w.end)}'
+                  '${w.partial ? '  (csak ${fmtNum(w.effectiveDays, 0)} napnyi adat van)' : ''}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+          ],
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
+              if (w != null) ..._windowTiles(meter, w, statD),
               _StatTile('Összes fogyasztás', '${_n(stats.total)} ${meter.unit}'),
-              _StatTile('Napi átlag', '${_n(stats.avgPerDay, dec: 3)} ${meter.unit}'),
-              _StatTile('Napi átlag (30 nap)', '${_n(stats.avgLast30Days, dec: 3)} ${meter.unit}'),
-              _StatTile('Éves becslés', '${_n(stats.yearlyEstimate, dec: 1)} ${meter.unit}'),
+              _StatTile('Napi átlag (összes adat)', '${_n(stats.avgPerDay, dec: 3)} ${meter.unit}'),
               if (months.isNotEmpty)
                 _StatTile(
                   'Aktuális hónap${months.last.partial ? ' (eddig)' : ''}',
@@ -79,33 +193,66 @@ class MeterDetailScreen extends StatelessWidget {
                 ),
             ],
           ),
+          if (w == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('Az időszak statisztikához legalább 2 jóváhagyott mérés kell.'),
+            ),
           const SizedBox(height: 16),
 
-          // --- Mérőállás grafikon ---
-          Text('Mérőállás', style: Theme.of(context).textTheme.titleMedium),
+          // --- Mérőállás grafikon (saját időszakkal) ---
+          Row(
+            children: [
+              Expanded(child: Text('Mérőállás', style: theme.textTheme.titleMedium)),
+              if (stats.hasData)
+                DaysField(
+                  value: readD,
+                  max: maxDays,
+                  onChanged: (v) {
+                    setState(() => _readDays = v);
+                    _save();
+                  },
+                ),
+            ],
+          ),
           const SizedBox(height: 8),
           SizedBox(
             height: 220,
-            child: stats.hasData
-                ? _ReadingsChart(stats: stats)
+            child: wRead != null
+                ? _ReadingsChart(stats: stats, window: wRead, meter: meter)
                 : const Center(child: Text('Legalább 2 jóváhagyott mérés kell a grafikonhoz')),
           ),
           const SizedBox(height: 16),
 
-          // --- Havi fogyasztás ---
-          Text('Havi fogyasztás (${meter.unit})',
-              style: Theme.of(context).textTheme.titleMedium),
+          // --- Fogyasztás szakaszonként (saját időszakkal) ---
+          Row(
+            children: [
+              Expanded(
+                child: Text('Fogyasztás (${meter.unit})', style: theme.textTheme.titleMedium),
+              ),
+              if (stats.hasData)
+                DaysField(
+                  value: barD,
+                  max: maxDays,
+                  onChanged: (v) {
+                    setState(() => _barDays = v);
+                    _save();
+                  },
+                ),
+            ],
+          ),
+          if (bk.items.isNotEmpty) Text('$bucketKind bontásban', style: theme.textTheme.bodySmall),
           const SizedBox(height: 8),
           SizedBox(
             height: 220,
-            child: months.isNotEmpty
-                ? _MonthlyChart(months: months.length > 12 ? months.sublist(months.length - 12) : months)
+            child: bk.items.isNotEmpty
+                ? _BucketChart(buckets: bk.items, stepDays: bk.stepDays, meter: meter)
                 : const Center(child: Text('Még nincs elég adat')),
           ),
           const SizedBox(height: 16),
 
           // --- Mérések listája ---
-          Text('Mérések', style: Theme.of(context).textTheme.titleMedium),
+          Text('Mérések', style: theme.textTheme.titleMedium),
           for (final r in all)
             ListTile(
               dense: true,
@@ -128,10 +275,12 @@ class MeterDetailScreen extends StatelessWidget {
 class _StatTile extends StatelessWidget {
   final String label;
   final String value;
-  const _StatTile(this.label, this.value);
+  final String? sub;
+  const _StatTile(this.label, this.value, {this.sub});
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return SizedBox(
       width: (MediaQuery.of(context).size.width - 32) / 2,
       child: Card(
@@ -140,9 +289,13 @@ class _StatTile extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: Theme.of(context).textTheme.bodySmall),
+              Text(label, style: theme.textTheme.bodySmall),
               const SizedBox(height: 4),
-              Text(value, style: Theme.of(context).textTheme.titleMedium),
+              Text(value, style: theme.textTheme.titleMedium),
+              if (sub != null && sub!.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(sub!, style: theme.textTheme.bodySmall),
+              ],
             ],
           ),
         ),
@@ -151,36 +304,61 @@ class _StatTile extends StatelessWidget {
   }
 }
 
+/// A tengelycímkék tizedesszáma a tartomány nagyságához igazodik.
+int _axisDecimals(double range) => range < 5 ? 2 : (range < 50 ? 1 : 0);
+
 class _ReadingsChart extends StatelessWidget {
   final MeterStats stats;
-  const _ReadingsChart({required this.stats});
+  final WindowStats window;
+  final Meter meter;
+  const _ReadingsChart({required this.stats, required this.window, required this.meter});
 
   @override
   Widget build(BuildContext context) {
-    final first = stats.first!.takenAt;
-    final spots = [
-      for (final r in stats.pts)
-        FlSpot(r.takenAt.difference(first).inHours / 24.0, r.value!),
-    ];
-    final maxX = max(1.0, spots.last.x);
+    final start = window.start;
+    double x(DateTime t) => t.difference(start).inMinutes / 1440.0;
+
+    // az ablak két széle (interpolált) és a közbeeső valódi mérések
+    final real = <double>{};
+    final spots = <FlSpot>[FlSpot(0, stats.valueAt(start))];
+    for (final r in stats.pts) {
+      if (r.takenAt.isAfter(start) && r.takenAt.isBefore(window.end)) {
+        final sx = x(r.takenAt);
+        spots.add(FlSpot(sx, r.value!));
+        real.add(sx);
+      }
+    }
+    final endX = max(0.01, x(window.end));
+    spots.add(FlSpot(endX, stats.valueAt(window.end)));
+    real.add(endX);
+    if (stats.pts.any((r) => !r.takenAt.isAfter(start))) real.add(0);
+
     final minY = spots.map((s) => s.y).reduce(min);
     final maxY = spots.map((s) => s.y).reduce(max);
     final pad = max((maxY - minY) * 0.1, 0.5);
+    final dec = _axisDecimals(maxY - minY + 2 * pad);
     final color = Theme.of(context).colorScheme.primary;
 
     return LineChart(
       LineChartData(
         minX: 0,
-        maxX: maxX,
+        maxX: endX,
         minY: minY - pad,
         maxY: maxY + pad,
+        lineTouchData: ChartTooltip.line(context, (s) {
+          final date = start.add(Duration(minutes: (s.x * 1440).round()));
+          return '${dateTimeFmt.format(date)}\n${meter.format(s.y)} ${meter.unit}';
+        }),
         lineBarsData: [
           LineChartBarData(
             spots: spots,
             isCurved: false,
             color: color,
             barWidth: 3,
-            dotData: const FlDotData(show: true),
+            dotData: FlDotData(
+              show: true,
+              checkToShowDot: (spot, _) => real.contains(spot.x),
+            ),
           ),
         ],
         titlesData: FlTitlesData(
@@ -190,8 +368,8 @@ class _ReadingsChart extends StatelessWidget {
             sideTitles: SideTitles(
               showTitles: true,
               reservedSize: 56,
-              getTitlesWidget: (v, meta) => Text(
-                v.toStringAsFixed(1).replaceAll('.', ','),
+              getTitlesWidget: (v, m) => Text(
+                fmtNum(v, dec),
                 style: const TextStyle(fontSize: 10),
               ),
             ),
@@ -200,11 +378,11 @@ class _ReadingsChart extends StatelessWidget {
             sideTitles: SideTitles(
               showTitles: true,
               reservedSize: 28,
-              interval: max(1.0, (maxX / 4).roundToDouble()),
-              getTitlesWidget: (v, meta) => Padding(
+              interval: max(1.0, (endX / 4).roundToDouble()),
+              getTitlesWidget: (v, m) => Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  DateFormat('MM.dd').format(first.add(Duration(days: v.round()))),
+                  DateFormat('MM.dd').format(start.add(Duration(days: v.round()))),
                   style: const TextStyle(fontSize: 10),
                 ),
               ),
@@ -218,26 +396,45 @@ class _ReadingsChart extends StatelessWidget {
   }
 }
 
-class _MonthlyChart extends StatelessWidget {
-  final List<MonthStat> months;
-  const _MonthlyChart({required this.months});
+class _BucketChart extends StatelessWidget {
+  final List<BucketStat> buckets;
+  final int stepDays;
+  final Meter meter;
+  const _BucketChart({required this.buckets, required this.stepDays, required this.meter});
 
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.primary;
-    final maxY = months.map((m) => m.consumption).reduce(max);
+    final maxY = buckets.map((m) => m.consumption).reduce(max);
+    final n = buckets.length;
+    final barW = max(4.0, min(18.0, 260.0 / n));
+    final labelEvery = max(1, (n / 6).ceil());
+    final dec = _axisDecimals(maxY);
+    final fmtDay = DateFormat('MM.dd');
+
+    String range(BucketStat b) => stepDays == 1
+        ? fmtDay.format(b.start)
+        : '${fmtDay.format(b.start)} – ${fmtDay.format(b.end)}';
+
     return BarChart(
       BarChartData(
         maxY: maxY <= 0 ? 1 : maxY * 1.15,
+        barTouchData: ChartTooltip.bar(context, (i, y) {
+          final b = buckets[i];
+          final price = meter.unitPrice;
+          return '${range(b)}${b.partial ? ' (részleges)' : ''}\n'
+              '${fmtNum(y, 2)} ${meter.unit}'
+              '${price != null ? '\n${fmtMoney(y * price)}' : ''}';
+        }),
         barGroups: [
-          for (var i = 0; i < months.length; i++)
+          for (var i = 0; i < n; i++)
             BarChartGroupData(
               x: i,
               barRods: [
                 BarChartRodData(
-                  toY: max(0.0, months[i].consumption),
-                  width: 16,
-                  color: months[i].partial ? color.withOpacity(0.5) : color,
+                  toY: max(0.0, buckets[i].consumption),
+                  width: barW,
+                  color: buckets[i].partial ? color.withValues(alpha: 0.5) : color,
                   borderRadius: BorderRadius.circular(3),
                 ),
               ],
@@ -250,20 +447,20 @@ class _MonthlyChart extends StatelessWidget {
             sideTitles: SideTitles(
               showTitles: true,
               reservedSize: 44,
-              getTitlesWidget: (v, meta) =>
-                  Text(v.toStringAsFixed(0), style: const TextStyle(fontSize: 10)),
+              getTitlesWidget: (v, m) =>
+                  Text(fmtNum(v, dec), style: const TextStyle(fontSize: 10)),
             ),
           ),
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
               reservedSize: 28,
-              getTitlesWidget: (v, meta) {
+              getTitlesWidget: (v, m) {
                 final i = v.toInt();
-                if (i < 0 || i >= months.length) return const SizedBox.shrink();
+                if (i < 0 || i >= n || i % labelEvery != 0) return const SizedBox.shrink();
                 return Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text(DateFormat('yy.MM').format(months[i].month),
+                  child: Text(fmtDay.format(buckets[i].start),
                       style: const TextStyle(fontSize: 10)),
                 );
               },

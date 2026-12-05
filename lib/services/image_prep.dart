@@ -18,7 +18,10 @@ class PrepareArgs {
   final Uint8List bytes;
   final CropFraction? crop;
   final int maxSide;
-  const PrepareArgs(this.bytes, this.crop, this.maxSide);
+
+  /// Csak a kivágást kódolja (élő mintavételhez), a teljes képet nem.
+  final bool cropOnly;
+  const PrepareArgs(this.bytes, this.crop, this.maxSide, {this.cropOnly = false});
 }
 
 class PreparedImages {
@@ -39,7 +42,7 @@ PreparedImages? prepareImagesSync(PrepareArgs a) {
         ? img.copyResize(im, width: a.maxSide)
         : img.copyResize(im, height: a.maxSide);
   }
-  final full = Uint8List.fromList(img.encodeJpg(im, quality: 90));
+  final full = a.cropOnly ? Uint8List(0) : Uint8List.fromList(img.encodeJpg(im, quality: 90));
 
   Uint8List? cropBytes;
   final c = a.crop;
@@ -54,9 +57,85 @@ PreparedImages? prepareImagesSync(PrepareArgs a) {
   return PreparedImages(full, cropBytes);
 }
 
+/// Offline felismerést segítő képváltozatok a kivágott számsorból (isolate-ban fut):
+/// szürkeárnyalat, illetve a zöld és a piros csatorna, mindegyik automatikus
+/// kontrasztnyújtással. A piros számjegyek vagy piros háttér így sötétednek / világosodnak
+/// a fekete-fehérhez képest, ami a sima szürkeárnyalatnál elmosódik. A zöld csatorna
+/// invertált változata a piros hátteres, fehér számjegyeket adja sötét-világos formában.
+List<Uint8List> enhanceVariantsSync(Uint8List bytes) {
+  var im = img.decodeImage(bytes);
+  if (im == null) return const [];
+  if (im.height < 160) {
+    im = img.copyResize(im, height: 160, interpolation: img.Interpolation.cubic);
+  }
+  final w = im.width;
+  final h = im.height;
+  final lum = Uint8List(w * h);
+  final g = Uint8List(w * h);
+  final r = Uint8List(w * h);
+  var i = 0;
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final px = im.getPixel(x, y);
+      final pr = px.r.toInt();
+      final pg = px.g.toInt();
+      final pb = px.b.toInt();
+      r[i] = pr;
+      g[i] = pg;
+      lum[i] = (0.299 * pr + 0.587 * pg + 0.114 * pb).round();
+      i++;
+    }
+  }
+
+  Uint8List encode(Uint8List ch, {bool invert = false}) {
+    // 2% / 98% percentilis közötti nyújtás
+    final hist = List<int>.filled(256, 0);
+    for (final v in ch) {
+      hist[v]++;
+    }
+    final total = ch.length;
+    var lo = 0;
+    var acc = 0;
+    while (lo < 255 && acc + hist[lo] < total * 0.02) {
+      acc += hist[lo];
+      lo++;
+    }
+    var hi = 255;
+    acc = 0;
+    while (hi > 0 && acc + hist[hi] < total * 0.02) {
+      acc += hist[hi];
+      hi--;
+    }
+    if (hi - lo < 20) {
+      lo = 0;
+      hi = 255;
+    }
+    final scale = 255.0 / (hi - lo);
+    final out = img.Image(width: w, height: h);
+    var k = 0;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var v = ((ch[k++] - lo) * scale).round().clamp(0, 255).toInt();
+        if (invert) v = 255 - v;
+        out.setPixelRgb(x, y, v, v, v);
+      }
+    }
+    return Uint8List.fromList(img.encodeJpg(out, quality: 92));
+  }
+
+  return [encode(lum), encode(g), encode(g, invert: true), encode(r)];
+}
+
 class ImagePrep {
-  static Future<PreparedImages?> prepare(String path, {CropFraction? crop}) async {
+  /// A kivágott számsor képjavított változatai (lásd [enhanceVariantsSync]).
+  static Future<List<Uint8List>> enhancedVariants(String path) async {
     final bytes = await File(path).readAsBytes();
-    return compute(prepareImagesSync, PrepareArgs(bytes, crop, 2048));
+    return compute(enhanceVariantsSync, bytes);
+  }
+
+  static Future<PreparedImages?> prepare(String path,
+      {CropFraction? crop, bool cropOnly = false}) async {
+    final bytes = await File(path).readAsBytes();
+    return compute(prepareImagesSync, PrepareArgs(bytes, crop, 2048, cropOnly: cropOnly));
   }
 }

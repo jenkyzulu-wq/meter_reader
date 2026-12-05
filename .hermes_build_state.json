@@ -1,0 +1,41 @@
+{
+  "asset_manifest": {
+    "pubspec.yaml": "7b81fd4bbd172a6e8561af128c9dc09f9078222b6fd5345b0065f6f8c429045c",
+    "android/app/src/main/res/drawable/background.png": "bf2a566ca19bdd09f1023a02d7c4101e4e1b84896624eec45dad992b17204d4c",
+    "android/app/src/main/res/drawable-hdpi/ic_launcher_foreground.png": "089f7757f3ac05fc2a42b8726d77f9c826e5ef5a2bab4796e7888b689a0f2441",
+    "android/app/src/main/res/drawable-hdpi/splash.png": "c3aeca0a5685c82e37654b9b370fdbfba28e89a503a6cd5ee294584a320986e5",
+    "android/app/src/main/res/drawable-mdpi/ic_launcher_foreground.png": "fac7e60c8f11949a2fbba36ab4cf2e1749547b52b197f4d6434ab3d8e21893e0",
+    "android/app/src/main/res/drawable-mdpi/splash.png": "9822e8e582bfeb63544be790fc15c1e95b801ce811739adba405bf84844f9528",
+    "android/app/src/main/res/drawable-night-hdpi/splash.png": "c3aeca0a5685c82e37654b9b370fdbfba28e89a503a6cd5ee294584a320986e5",
+    "android/app/src/main/res/drawable-night-mdpi/splash.png": "9822e8e582bfeb63544be790fc15c1e95b801ce811739adba405bf84844f9528",
+    "android/app/src/main/res/drawable-night-xhdpi/splash.png": "958f65afe6649ed272fc69c1b2e95f9c42fa979988a4591317ff765e9cd9af63",
+    "android/app/src/main/res/drawable-night-xxhdpi/splash.png": "b8503cca3940f99ce688644794c8c7c02e3771bb0a4367b58146799af571b929",
+    "android/app/src/main/res/drawable-night-xxxhdpi/splash.png": "e23d8fc876f6ef08b8e0087d478f16eb66ed594fac5db5c33740efd9d7221947",
+    "android/app/src/main/res/drawable-v21/background.png": "bf2a566ca19bdd09f1023a02d7c4101e4e1b84896624eec45dad992b17204d4c",
+    "android/app/src/main/res/drawable-xhdpi/ic_launcher_foreground.png": "b30ad4db9dc6c9637c40240cb56656d9bae937d00734d607ad40cdf38a62915c",
+    "android/app/src/main/res/drawable-xhdpi/splash.png": "958f65afe6649ed272fc69c1b2e95f9c42fa979988a4591317ff765e9cd9af63",
+    "android/app/src/main/res/drawable-xxhdpi/ic_launcher_foreground.png": "fda339968c20605af3a656ff8933ac62f3d8c96372cfb1b7ba99486d343e3e49",
+    "android/app/src/main/res/drawable-xxhdpi/splash.png": "b8503cca3940f99ce688644794c8c7c02e3771bb0a4367b58146799af571b929",
+    "android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png": "f678001d489aae557d18c551880645dc9532f6d06d219b9f2b507802b2d7440e",
+    "android/app/src/main/res/drawable-xxxhdpi/splash.png": "e23d8fc876f6ef08b8e0087d478f16eb66ed594fac5db5c33740efd9d7221947",
+    "android/app/src/main/res/mipmap-hdpi/ic_launcher.png": "873a4eca6bff5f06c03253b643b03df52b3fe06029ef34f7bc5cb1af61c57774",
+    "android/app/src/main/res/mipmap-mdpi/ic_launcher.png": "c97842ad8c7b639d242325bc0f6f3b187a43d6515e68852957f6c55963a3c0e1",
+    "android/app/src/main/res/mipmap-xhdpi/ic_launcher.png": "8d9fc92c3a128e5e16aac23a8936fceadd7f9a26a8635a300534c6d88af35724",
+    "android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png": "0a461fa1b798d8f6b76df6408a913ebc4a51470f105606dee7b706e4e69f942e",
+    "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png": "03736ba2edae82332f85366d6647a705d14939c6422cd27503239b9e204ea65c",
+    "assets/app_icon.png": "dd1f5923441ecee106b27dd4f067fab8a41108b9bc878db72e98fc2c245c7002",
+    "assets/app_icon_foreground.png": "e00477a4dcf04b703fbb16faad1c816a7b74fbccdeb17df6f26edd623aa746ad",
+    "assets/splash_icon.png": "efc35729d90195812083d621bba85f5576577aa5594c3d46e256218c85859493",
+    "assets/splash_source.jpg": "c70b247dddc3e40fe140f5126f93f3fb1aaca511441eee526dddb11cab4de079",
+    "windows/runner/resources/app_icon.ico": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8"
+  },
+  "last_build": {
+    "timestamp": "2026-12-05T15:16:24.836676",
+    "mode": "release",
+    "force_clean": true,
+    "source_apk": "C:\\Hermes\\Flutter\\meter_reader\\build\\app\\outputs\\flutter-apk\\app-release.apk",
+    "publish_latest_apk": "C:\\Hermes\\Flutter\\Publish\\meter_reader-latest.apk",
+    "publish_archive_apk": "C:\\Hermes\\Flutter\\Publish\\meter_reader-release-20261205_151622.apk",
+    "size_bytes": 109910602
+  }
+}
