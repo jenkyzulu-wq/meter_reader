@@ -24,7 +24,10 @@ class _AboutScreenState extends State<AboutScreen> {
   @override
   void initState() {
     super.initState();
-    _repo = TextEditingController(text: context.read<AppState>().settings.githubRepo);
+    _repo = TextEditingController(
+        text: context.read<AppState>().settings.githubRepo.isEmpty
+            ? kGithubRepo
+            : context.read<AppState>().settings.githubRepo);
   }
 
   @override

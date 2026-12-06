@@ -182,6 +182,21 @@ try {
     $brand = Join-Path $ProjectDir 'branding\android_res'
     if (Test-Path $brand) {
         Copy-Item (Join-Path $brand '*') (Join-Path $ProjectDir 'android\app\src\main\res') -Recurse -Force
+        # regi, ketszer definialt ic_launcher_background szin eltavolitasa (Duplicate resources hiba)
+        $resDir = Join-Path $ProjectDir 'android\app\src\main\res'
+        $oldColors = Join-Path $resDir 'values\colors.xml'
+        if ((Test-Path $oldColors) -and (Test-Path (Join-Path $resDir 'values\ic_launcher_background.xml'))) {
+            $cx = [IO.File]::ReadAllText($oldColors)
+            if ($cx -match 'ic_launcher_background') {
+                $cx = [regex]::Replace($cx, '[ \t]*<color\s+name="ic_launcher_background"[^>]*>[^<]*</color>\s*', '')
+                if ($cx -notmatch '<color\s') { Remove-Item $oldColors -Force }
+                else { [IO.File]::WriteAllText($oldColors, $cx, (New-Object System.Text.UTF8Encoding($false))) }
+                Info 'Regi colors.xml ic_launcher_background bejegyzese eltavolitva.'
+            }
+        }
+        # a flutter create altal generalt, mar nem ervenyes alap teszt torlese
+        $defTest = Join-Path $ProjectDir 'test\widget_test.dart'
+        if ((Test-Path $defTest) -and ([IO.File]::ReadAllText($defTest) -match 'MyApp')) { Remove-Item $defTest -Force }
         Write-Host 'Ikon es inditokepernyo beallitva.'
     }
 

@@ -51,7 +51,7 @@ class LcdView extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final bg = dark ? const Color(0xFF3A4A3C) : const Color(0xFFC5D1BD);
     final on = dark ? const Color(0xFFD8F5D0) : const Color(0xFF1B2A1B);
-    final off = on.withOpacity(0.07);
+    final off = on.withValues(alpha: 0.07);
     final w = size * 0.58;
 
     Widget digit(String ch) => SizedBox(
@@ -255,7 +255,7 @@ class LcdPanel extends StatelessWidget {
                         height: 7,
                         margin: const EdgeInsets.only(right: 4),
                         decoration: BoxDecoration(
-                          color: i == page ? ink : ink.withOpacity(0.15),
+                          color: i == page ? ink : ink.withValues(alpha: 0.15),
                         ),
                       ),
                     const Spacer(),

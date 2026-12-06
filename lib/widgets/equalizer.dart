@@ -99,11 +99,11 @@ class _EqPainter extends CustomPainter {
         canvas.drawRRect(
           rect,
           Paint()
-            ..color = color.withOpacity(0.5)
+            ..color = color.withValues(alpha: 0.5)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
         );
       }
-      canvas.drawRRect(rect, Paint()..color = on ? color : color.withOpacity(0.15));
+      canvas.drawRRect(rect, Paint()..color = on ? color : color.withValues(alpha: 0.15));
     }
   }
 

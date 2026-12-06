@@ -39,9 +39,9 @@ class TrafficLight extends StatelessWidget {
         margin: EdgeInsets.symmetric(vertical: lamp * 0.12),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: lit ? c : c.withOpacity(0.16),
+          color: lit ? c : c.withValues(alpha: 0.16),
           boxShadow: lit
-              ? [BoxShadow(color: c.withOpacity(mine == Level.over ? 0.8 : 0.45), blurRadius: mine == Level.over ? 12 : 6, spreadRadius: mine == Level.over ? 2 : 0)]
+              ? [BoxShadow(color: c.withValues(alpha: mine == Level.over ? 0.8 : 0.45), blurRadius: mine == Level.over ? 12 : 6, spreadRadius: mine == Level.over ? 2 : 0)]
               : null,
         ),
       );
@@ -131,11 +131,11 @@ class _GlowBoxState extends State<GlowBox> with SingleTickerProviderStateMixin {
           padding: widget.padding,
           decoration: BoxDecoration(
             borderRadius: widget.borderRadius,
-            color: widget.active ? kLevelRed.withOpacity(0.10 + 0.08 * t) : null,
+            color: widget.active ? kLevelRed.withValues(alpha: 0.10 + 0.08 * t) : null,
             boxShadow: widget.active
                 ? [
                     BoxShadow(
-                      color: kLevelRed.withOpacity(0.35 + 0.35 * t),
+                      color: kLevelRed.withValues(alpha: 0.35 + 0.35 * t),
                       blurRadius: 10 + 12 * t,
                       spreadRadius: 1 + 2 * t,
                     ),
