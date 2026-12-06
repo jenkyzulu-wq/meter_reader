@@ -1,0 +1,14 @@
+build/
+.dart_tool/
+.idea/
+*.log
+*.apk
+local.properties
+*.jks
+*.keystore
+key.properties
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.hermes_build_state.json
