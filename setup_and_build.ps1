@@ -144,7 +144,7 @@ try {
     Step '6/8 Android projektmappa letrehozasa (ha meg nincs)'
     Set-Location $ProjectDir
     if (-not (Test-Path (Join-Path $ProjectDir 'pubspec.yaml'))) {
-        throw "Nincs pubspec.yaml itt: $ProjectDir. A scriptet a kicsomagolt meter_reader mappabol futtasd."
+        throw "Nincs pubspec.yaml itt: $ProjectDir. A scriptet a kicsomagolt oraleolvaso mappabol futtasd."
     }
     if (-not (Test-Path (Join-Path $ProjectDir 'android'))) {
         # Ideiglenes mappaba generaljuk, hogy a lib/ es a pubspec.yaml ne irodjon felul.

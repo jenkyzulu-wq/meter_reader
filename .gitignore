@@ -11,4 +11,3 @@ key.properties
 .flutter-plugins-dependencies
 .packages
 .pub-cache/
-.hermes_build_state.json

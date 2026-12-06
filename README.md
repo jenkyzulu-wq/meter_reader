@@ -208,12 +208,13 @@ koppintva az Android a meglévő adatok megtartásával telepíti. Kiadás kész
 tag = verziószám, az `oraleolvaso-release.apk` feltöltve. Privát repót nem ér el. A verziót a `pubspec.yaml`
 `version` mezőjében és a `lib/build_info.dart` `kAppVersion` értékében is át kell írni.
 
-## Kiadás GitHubra (publish.bat)
+## Kiadás GitHubra (publish.ps1)
 
-`publish.bat` (opcionálisan `publish.bat minor` / `major`, elso alkalommal `publish.bat patch tulaj/repo`):
+A `publish.ps1` az `oraleolvaso` mappa mellett áll (egy könyvtárral kintebb), ezért nem kerül fel a GitHubra:
+`.\publish.ps1` (megkérdezi, kell-e verzióléptetés; megadható `none` / `patch` / `minor` / `major`, első alkalommal `.\publish.ps1 none tulaj/repo`):
 1. ellenőrzi a git / gh telepítését és bejelentkezést (`winget install --id Git.Git`, `winget install --id GitHub.cli`, `gh auth login`),
 2. a `RELEASE_NOTES.md` tartalmát veszi az újdonságok leírásának (ha üres, megáll),
-3. emeli a verziót (`pubspec.yaml`, `lib/build_info.dart`),
+3. kérésre emeli a verziót (`pubspec.yaml`, `lib/build_info.dart`); ha a verzió (tag) már létezik, rákérdez a felülírásra,
 4. lefordítja a `build.bat`-tal; hiba esetén mindent visszaállít, és nem tölt fel semmit,
 5. frissíti a `CHANGELOG.md`-t, commitol, tagel (`vX.Y.Z`), feltölti a forrást,
 6. létrehozza a GitHub release-t az APK-val és a leírással (ezt keresi a Névjegy > Frissítés keresése),
