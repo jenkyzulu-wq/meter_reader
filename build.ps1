@@ -109,6 +109,10 @@ try {
     }
     }
 
+    # sajat alkalmazas-azonosito es release alairas (android_patch.ps1)
+    $patchScript = Join-Path $ProjectDir 'android_patch.ps1'
+    if ((Test-Path $patchScript) -and (Test-Path (Join-Path $ProjectDir 'android'))) { & $patchScript -ProjectDir $ProjectDir }
+
     if ($doClean) {
         Step 'flutter clean'
         Exec $Flutter @('clean')

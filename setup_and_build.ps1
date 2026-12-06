@@ -243,6 +243,10 @@ try {
     }
     if (-not $patched) { Warn 'A release buildType automatikus modositasa nem sikerult; a naplot kuldd el.' }
 
+    # sajat alkalmazas-azonosito es release alairas (android_patch.ps1)
+    $patchScript = Join-Path $ProjectDir 'android_patch.ps1'
+    if ((Test-Path $patchScript) -and (Test-Path (Join-Path $ProjectDir 'android'))) { & $patchScript -ProjectDir $ProjectDir }
+
     # ------------------------------------------------------------------
     Step '8/8 Csomagok, elemzes, forditas'
     Exec $Flutter @('pub', 'get')

@@ -220,3 +220,14 @@ A `publish.ps1` az `oraleolvaso` mappa mellett áll (egy könyvtárral kintebb),
 6. létrehozza a GitHub release-t az APK-val és a leírással (ezt keresi a Névjegy > Frissítés keresése),
 7. kiüríti a `RELEASE_NOTES.md`-t a következő kiadáshoz.
 Alapból nyilvános repót hoz létre (a frissítés-kereső csak nyilvános repóval működik).
+
+## Alkalmazásazonosító és aláírás
+
+A build (`build.bat` / `setup_and_build.bat`) az `android_patch.ps1` scripttel beállítja az alkalmazásazonosítót
+(`hu.jenkyzulu.oraleolvaso`) és a release aláírást. Az első fordításkor létrehoz egy kulcsot a projektmappa
+mellett az `oraleolvaso-signing` mappában (a git nem látja). **Ezt a mappát mentsd el** (felhő, jelszókezelő):
+a kulcs nélkül a telepített alkalmazás nem frissíthető. Új gépen a mappát a projekt mellé kell másolni.
+
+## Licenc
+
+MIT, lásd a `LICENSE` fájlt.
