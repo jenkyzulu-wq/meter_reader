@@ -198,3 +198,12 @@ teljesítmény (W), áram (A) és feszültség (V), mindegyik saját szemaforral
 
 P1 összteljesítmény: equalizer-szerű LED-sáv (zöld/sárga/piros zónákkal, a névleges összteljesítmény 120%-áig).
 A frissítési idő a Beállításokban állítható (1-60 mp); koppintásra az adatok azonnal frissülnek.
+
+## Névjegy és frissítés GitHubról
+
+Beállítások > Névjegy: verzió, fordítási idő, GitHub repó megadása (`tulajdonos/repo`), "Frissítés keresése".
+A funkció a repó legfrissebb nyilvános Release-ét kérdezi le (`api.github.com`), a tag-et (pl. `v0.2.0`)
+hasonlítja a `kAppVersion` értékhez, és újabb verziónál megnyitja az APK letöltését a böngészőben; az APK-ra
+koppintva az Android a meglévő adatok megtartásával telepíti. Kiadás készítéséhez: GitHubon új Release,
+tag = verziószám, az `oraleolvaso-release.apk` feltöltve. Privát repót nem ér el. A verziót a `pubspec.yaml`
+`version` mezőjében és a `lib/build_info.dart` `kAppVersion` értékében is át kell írni.

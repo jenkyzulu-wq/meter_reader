@@ -1,6 +1,6 @@
 {
   "asset_manifest": {
-    "pubspec.yaml": "d98284478a6fdd9f633ad88800c6e4b8ea95550ed323df64dfce5c97c0b5031e",
+    "pubspec.yaml": "cef8398e619955eddb796280b855a5d0e9cd67f0988c47bf692ccf47b6feff66",
     "android/app/src/main/res/drawable/background.png": "bf2a566ca19bdd09f1023a02d7c4101e4e1b84896624eec45dad992b17204d4c",
     "android/app/src/main/res/drawable-hdpi/ic_launcher_foreground.png": "089f7757f3ac05fc2a42b8726d77f9c826e5ef5a2bab4796e7888b689a0f2441",
     "android/app/src/main/res/drawable-hdpi/splash.png": "c3aeca0a5685c82e37654b9b370fdbfba28e89a503a6cd5ee294584a320986e5",
@@ -47,12 +47,12 @@
     "windows/runner/resources/app_icon.ico": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8"
   },
   "last_build": {
-    "timestamp": "2026-12-05T17:14:05.961628",
+    "timestamp": "2026-12-06T14:20:07.883473",
     "mode": "release",
-    "force_clean": false,
+    "force_clean": true,
     "source_apk": "C:\\Hermes\\Flutter\\meter_reader\\build\\app\\outputs\\flutter-apk\\app-release.apk",
     "publish_latest_apk": "C:\\Hermes\\Flutter\\Publish\\Android\\meter_reader-latest.apk",
-    "publish_archive_apk": "C:\\Hermes\\Flutter\\Publish\\Android\\meter_reader-release-20261205_171403.apk",
-    "size_bytes": 110713592
+    "publish_archive_apk": "C:\\Hermes\\Flutter\\Publish\\Android\\meter_reader-release-20261206_142005.apk",
+    "size_bytes": 111240251
   }
 }

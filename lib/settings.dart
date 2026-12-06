@@ -88,6 +88,7 @@ class Settings {
   bool liveScan; // a kamera folyamatosan mintát vesz, fotó nélkül
   bool feedbackVibrate; // rezgés sikeres beolvasáskor
   bool feedbackBeep; // pityegés sikeres beolvasáskor
+  String githubRepo; // 'tulajdonos/repo' a frissítés kereséséhez
   int p1IntervalSec; // a P1 pillanatnyi értékek frissítési ideje
   int liveIntervalMs; // szünet két élő mintavétel között
   bool enhanceOcr; // képjavított, többváltozatos offline felismerés
@@ -126,6 +127,7 @@ class Settings {
     this.showSummary = true,
     this.liveIntervalMs = 300,
     this.p1IntervalSec = 5,
+    this.githubRepo = '',
     this.enhanceOcr = true,
     this.feedbackVibrate = true,
     this.feedbackBeep = true,
@@ -174,6 +176,7 @@ class Settings {
         'showSummary': showSummary,
         'liveIntervalMs': liveIntervalMs,
         'p1IntervalSec': p1IntervalSec,
+        'githubRepo': githubRepo,
         'enhanceOcr': enhanceOcr,
         'feedbackVibrate': feedbackVibrate,
         'feedbackBeep': feedbackBeep,
@@ -201,6 +204,7 @@ class Settings {
         liveScan: (j['liveScan'] as bool?) ?? true,
         feedbackVibrate: (j['feedbackVibrate'] as bool?) ?? true,
         feedbackBeep: (j['feedbackBeep'] as bool?) ?? true,
+        githubRepo: (j['githubRepo'] as String?) ?? '',
         p1IntervalSec: ((j['p1IntervalSec'] as num?)?.toInt() ?? 5).clamp(1, 60).toInt(),
         liveIntervalMs: ((j['liveIntervalMs'] as num?)?.toInt() ?? 300).clamp(0, 5000).toInt(),
         enhanceOcr: (j['enhanceOcr'] as bool?) ?? true,
