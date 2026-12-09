@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../widgets/readings_table.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../models.dart';
@@ -300,25 +301,15 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
 
           // --- Mérések listája ---
           Text('Mérések', style: theme.textTheme.titleMedium),
-          for (final r in all)
-            ListTile(
-              dense: true,
-              leading: Icon(
-                  r.matchMethod == 'p1'
-                      ? Icons.sensors
-                      : (r.confirmed ? Icons.check_circle : Icons.pending_outlined),
-                  color: r.confirmed ? Colors.green : null),
-              title: Text(r.value != null
-                  ? '${meter.format(r.value!)} ${meter.unit}'
-                  : 'nincs jóváhagyva'),
-              subtitle: Text(
-                  '${dateTimeFmt.format(r.takenAt)}${r.matchMethod == 'p1' ? '  ·  P1 mérő' : ''}'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => r.matchMethod == 'p1'
-                  ? _showP1Reading(context, app, meter, r)
-                  : Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => ReviewScreen(readingId: r.id!))),
-            ),
+          const SizedBox(height: 4),
+          ReadingsTable(
+            meter: meter,
+            readings: all,
+            onOpen: (r) => r.matchMethod == 'p1'
+                ? _showP1Reading(context, app, meter, r)
+                : Navigator.push(
+                    context, MaterialPageRoute(builder: (_) => ReviewScreen(readingId: r.id!))),
+          ),
         ],
       ),
     );

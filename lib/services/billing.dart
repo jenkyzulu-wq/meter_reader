@@ -114,7 +114,6 @@ class BillingStats {
     final pts = <Reading>[...confirmed];
     if (m.billingStartValue != null) {
       pts.add(Reading(
-        imagePath: '',
         takenAt: anchor,
         value: m.billingStartValue,
         confirmed: true,

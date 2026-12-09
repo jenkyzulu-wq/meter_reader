@@ -231,3 +231,9 @@ a kulcs nélkül a telepített alkalmazás nem frissíthető. Új gépen a mapp�
 ## Licenc
 
 MIT, lásd a `LICENSE` fájlt.
+
+## Tanulás a javításokból, képek, táblázat
+
+- **Tanulás:** jóváhagyáskor az app megjegyzi óránként, hogy a helyi felismerés melyik számjegyet minek olvasta, és mi lett a végleges. Ha egy számjegyet legalább 2 alkalommal, és az olvasások legalább felében ugyanarra javítottál, a következő felismerésnél automatikusan átírja (a leolvasás nézetén jelzi). Egy leolvasásból csak akkor tanul, ha legfeljebb 2 számjegy tért el. Beállítások > Beolvasás: kapcsoló és "Tanult javítások törlése".
+- **Képek:** leolvasásonként egy kép (a kivágott számsor, vagy ha nem volt kivágás, a teljes kép) az SQLite adatbázis `image` oszlopában (BLOB). A listák a képeket nem töltik be. Adatbázis-verzió: 8 (a régi fájlok átmásolódnak).
+- **Mérések táblázata:** az óra adatlapján lapozható DataTable (10/25/50/100 sor oldalanként).

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../widgets/reading_image.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../services/local_ocr.dart';
@@ -141,7 +142,6 @@ class _MeterTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final scheme = Theme.of(context).colorScheme;
-    final thumb = app.thumbnailFor(meter.id!);
     final manualRefs = app.manualRefsFor(meter.id!).length;
     final learned = app.learnedRefCount(meter.id!);
     final readings = app.readingsFor(meter.id!).length;
@@ -182,17 +182,7 @@ class _MeterTile extends StatelessWidget {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: thumb != null
-                        ? Image.file(File(thumb), width: 84, height: 84, fit: BoxFit.cover)
-                        : Container(
-                            width: 84,
-                            height: 84,
-                            color: scheme.surfaceContainerHighest,
-                            child: Icon(
-                              meter.typeIcon,
-                              size: 36,
-                            ),
-                          ),
+                    child: MeterThumb(meterId: meter.id!, icon: meter.typeIcon),
                   ),
                   const SizedBox(width: 12),
                   Expanded(

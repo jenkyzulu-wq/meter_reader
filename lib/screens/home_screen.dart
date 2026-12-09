@@ -1,10 +1,10 @@
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../widgets/reading_image.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../models.dart';
@@ -177,8 +177,7 @@ class _PendingTile extends StatelessWidget {
       child: ListTile(
         leading: ClipRRect(
           borderRadius: BorderRadius.circular(10),
-          child: Image.file(File(reading.cropPath ?? reading.imagePath),
-              width: 52, height: 52, fit: BoxFit.cover),
+          child: ReadingImage(reading: reading, width: 52, height: 52),
         ),
         title: Text(meter?.name ?? 'Ismeretlen óra'),
         subtitle: Text(

@@ -1,11 +1,12 @@
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../models.dart';
+import '../services/digit_learning.dart';
 import '../services/serial_finder.dart';
+import '../widgets/reading_image.dart';
 import '../widgets/odometer.dart';
 import '../widgets/reading_summary.dart';
 import 'home_screen.dart' show dateTimeFmt;
@@ -131,31 +132,32 @@ class _ReviewScreenState extends State<ReviewScreen> {
     }
   }
 
-  void _showImage(String path) {
+  void _showImage(Reading r) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => Scaffold(
           appBar: AppBar(),
-          body: InteractiveViewer(maxScale: 8, child: Center(child: Image.file(File(path)))),
+          body: InteractiveViewer(
+            maxScale: 8,
+            child: Center(child: ReadingImage(reading: r, fit: BoxFit.contain)),
+          ),
         ),
       ),
     );
   }
 
-  Widget _imageTile(String path, String label, {double? height}) {
+  /// A leolvasás egyetlen képe (a kivágott számsor, vagy a teljes kép), az adatbázisból.
+  Widget _imageArea(Reading r) {
+    final label = r.imageIsCrop ? 'Kivágott számsor' : 'Kép';
     return GestureDetector(
-      onTap: () => _showImage(path),
+      onTap: () => _showImage(r),
       child: Stack(
-        fit: height == null ? StackFit.expand : StackFit.loose,
+        fit: StackFit.expand,
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: SizedBox(
-              width: double.infinity,
-              height: height,
-              child: Image.file(File(path), fit: BoxFit.cover),
-            ),
+            child: ReadingImage(reading: r, fit: r.imageIsCrop ? BoxFit.contain : BoxFit.cover),
           ),
           Positioned(
             left: 8,
@@ -171,19 +173,6 @@ class _ReviewScreenState extends State<ReviewScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  /// A képek: fent a kivágott számsor (ha van), alatta a teljes kép a maradék helyen.
-  Widget _imageArea(Reading r) {
-    return Column(
-      children: [
-        if (r.cropPath != null) ...[
-          _imageTile(r.cropPath!, 'Kivágott számsor', height: 72),
-          const SizedBox(height: 6),
-        ],
-        Expanded(child: _imageTile(r.imagePath, 'Teljes kép')),
-      ],
     );
   }
 
@@ -479,6 +468,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
                                   ? 'Válaszd ki az órát'
                                   : 'Nem sikerült leolvasni, állítsd be lent',
                               style: const TextStyle(fontSize: 13),
+                            ),
+                          if (r.localFix != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                'Tanult javítás alkalmazva (${DigitLearning.describe(r.localFix)})',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                             ),
                         ],
                       ),

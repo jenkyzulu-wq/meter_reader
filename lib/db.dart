@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -15,7 +18,7 @@ class Db {
     final dir = await getDatabasesPath();
     return openDatabase(
       p.join(dir, 'meter_reader.db'),
-      version: 7,
+      version: 8,
       onCreate: (d, v) async {
         await d.execute('''
           CREATE TABLE meters(
@@ -75,8 +78,13 @@ class Db {
             img_hash TEXT,
             note TEXT,
             crop_path TEXT,
-            ocr_text TEXT
+            ocr_text TEXT,
+            image BLOB,
+            image_is_crop INTEGER NOT NULL DEFAULT 0,
+            learned INTEGER NOT NULL DEFAULT 0,
+            local_fix TEXT
           )''');
+        await _createDigitStats(d);
         await d.execute('CREATE INDEX idx_readings_meter ON readings(meter_id, taken_at)');
       },
       onUpgrade: (d, oldV, newV) async {
@@ -128,8 +136,61 @@ class Db {
           await d.execute('ALTER TABLE meters ADD COLUMN phases INTEGER NOT NULL DEFAULT 3');
           await d.execute('ALTER TABLE meters ADD COLUMN max_current_a REAL NOT NULL DEFAULT 16');
         }
+        // v7 -> v8: egyetlen kép leolvasásonként, az adatbázisban; tanulás a javításokból
+        if (oldV < 8) {
+          await d.execute('ALTER TABLE readings ADD COLUMN image BLOB');
+          await d.execute('ALTER TABLE readings ADD COLUMN image_is_crop INTEGER NOT NULL DEFAULT 0');
+          await d.execute('ALTER TABLE readings ADD COLUMN learned INTEGER NOT NULL DEFAULT 0');
+          await d.execute('ALTER TABLE readings ADD COLUMN local_fix TEXT');
+          await _createDigitStats(d);
+          await _moveImagesIntoDb(d);
+        }
       },
     );
+  }
+
+  static Future<void> _createDigitStats(Database d) async {
+    await d.execute('''
+      CREATE TABLE IF NOT EXISTS digit_stats(
+        meter_id INTEGER NOT NULL,
+        read_digit TEXT NOT NULL,
+        final_digit TEXT NOT NULL,
+        n INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(meter_id, read_digit, final_digit)
+      )''');
+  }
+
+  /// A régi, fájlban tárolt képekből leolvasásonként egyet (a kivágott számsort, ennek
+  /// hiányában a teljes képet) az adatbázisba tesz, a fájlokat pedig törli.
+  static Future<void> _moveImagesIntoDb(Database d) async {
+    final rows = await d.query('readings', columns: ['id', 'image_path', 'crop_path']);
+    for (final r in rows) {
+      final crop = r['crop_path'] as String?;
+      final full = r['image_path'] as String?;
+      Uint8List? bytes;
+      var isCrop = false;
+      try {
+        if (crop != null && crop.isNotEmpty && File(crop).existsSync()) {
+          bytes = await File(crop).readAsBytes();
+          isCrop = true;
+        } else if (full != null && full.isNotEmpty && File(full).existsSync()) {
+          bytes = await File(full).readAsBytes();
+        }
+      } catch (_) {}
+      await d.update(
+        'readings',
+        {'image': bytes, 'image_is_crop': isCrop ? 1 : 0, 'image_path': '', 'crop_path': null},
+        where: 'id = ?',
+        whereArgs: [r['id']],
+      );
+      for (final f in [crop, full]) {
+        if (f == null || f.isEmpty) continue;
+        try {
+          final file = File(f);
+          if (file.existsSync()) file.deleteSync();
+        } catch (_) {}
+      }
+    }
   }
 
   // ---- Órák ----
@@ -153,6 +214,7 @@ class Db {
   Future<void> deleteMeter(int id) async {
     final d = await db;
     await d.delete('readings', where: 'meter_id = ?', whereArgs: [id]);
+    await d.delete('digit_stats', where: 'meter_id = ?', whereArgs: [id]);
     await d.delete('meter_refs', where: 'meter_id = ?', whereArgs: [id]);
     await d.delete('meters', where: 'id = ?', whereArgs: [id]);
   }
@@ -194,10 +256,52 @@ class Db {
   }
 
   // ---- Leolvasások ----
+  /// A leolvasások a képek nélkül (azok nagyok); a kép külön kérhető: [readingImage].
   Future<List<Reading>> readings() async {
     final d = await db;
-    final rows = await d.query('readings', orderBy: 'taken_at DESC');
+    final rows = await d.query(
+      'readings',
+      columns: [
+        'id', 'meter_id', 'taken_at', 'local_value', 'local_raw', 'ai_value', 'ai_raw',
+        'ai_status', 'ai_error', 'ai_attempts', 'confirmed', 'value', 'barcode',
+        'match_method', 'match_score', 'img_hash', 'note', 'ocr_text', 'image_is_crop',
+        'learned', 'local_fix',
+        '(image IS NOT NULL) AS has_image',
+      ],
+      orderBy: 'taken_at DESC',
+    );
     return rows.map(Reading.fromMap).toList();
+  }
+
+  Future<Uint8List?> readingImage(int id) async {
+    final d = await db;
+    final rows = await d.query('readings', columns: ['image'], where: 'id = ?', whereArgs: [id], limit: 1);
+    if (rows.isEmpty) return null;
+    final v = rows.first['image'];
+    return v is Uint8List ? v : (v is List<int> ? Uint8List.fromList(v) : null);
+  }
+
+  // ---- Tanulás a javításokból ----
+  /// `"olvasott>végleges"` -> darabszám az adott órához.
+  Future<Map<String, int>> digitStats(int meterId) async {
+    final d = await db;
+    final rows = await d.query('digit_stats', where: 'meter_id = ?', whereArgs: [meterId]);
+    return {for (final r in rows) '${r['read_digit']}>${r['final_digit']}': r['n'] as int};
+  }
+
+  Future<void> bumpDigitStat(int meterId, String read, String fin) async {
+    final d = await db;
+    final n = await d.rawUpdate(
+        'UPDATE digit_stats SET n = n + 1 WHERE meter_id = ? AND read_digit = ? AND final_digit = ?',
+        [meterId, read, fin]);
+    if (n == 0) {
+      await d.insert('digit_stats', {'meter_id': meterId, 'read_digit': read, 'final_digit': fin, 'n': 1});
+    }
+  }
+
+  Future<void> clearDigitStats(int meterId) async {
+    final d = await db;
+    await d.delete('digit_stats', where: 'meter_id = ?', whereArgs: [meterId]);
   }
 
   Future<int> insertReading(Reading r) async {

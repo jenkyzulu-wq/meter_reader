@@ -325,6 +325,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'részletező ablakban. Koppintásra mindig azonnal frissül.'),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
+            title: const Text('Tanulás a kézi javításokból'),
+            subtitle: const Text(
+                'Ha egy számjegyet rendszeresen ugyanarra javítasz (pl. a piros 6-ost 8-nak olvassa), '
+                'az app a következő felismerésnél magától kijavítja. Az adatok óránként külön tárolódnak.'),
+            value: s.learnDigits,
+            onChanged: (v) {
+              setState(() => s.learnDigits = v);
+              app.saveSettings();
+            },
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                await app.clearLearning();
+                messenger.showSnackBar(const SnackBar(content: Text('A tanult javítások törölve.')));
+              },
+              icon: const Icon(Icons.restart_alt),
+              label: const Text('Tanult javítások törlése'),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
             title: const Text('Képjavítás az offline felismeréshez'),
             subtitle: const Text(
                 'Kontrasztosabb, színcsatornánként szűrt képváltozatokat is felismer, és '
@@ -386,17 +410,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: s.autoProcess,
             onChanged: (v) {
               s.autoProcess = v;
-              app.saveSettings();
-            },
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Az AI-nak csak a kivágott számsort küldje'),
-            subtitle: const Text(
-                'Kevesebb adat, gyorsabb és pontosabb. Kikapcsolva a teljes képet küldi.'),
-            value: s.aiUseCrop,
-            onChanged: (v) {
-              s.aiUseCrop = v;
               app.saveSettings();
             },
           ),

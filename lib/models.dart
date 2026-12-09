@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart' show IconData, Icons;
 
@@ -193,7 +194,6 @@ class MeterRef {
 class Reading {
   int? id;
   int? meterId;
-  String imagePath;
   DateTime takenAt;
 
   // Helyi (gyors, offline) felismerés
@@ -218,14 +218,20 @@ class Reading {
   String? imgHash;
   String? note;
 
-  // Kivágott számsor (a kameranézet keretéből) és a teljes kép OCR szövege
-  String? cropPath;
+  // A leolvasáshoz egyetlen kép tartozik, az adatbázisban (BLOB) tárolva: a kivágott
+  // számsor, ha volt kivágás, különben a teljes kép. A listákba a kép nem töltődik be.
+  bool hasImage;
+  bool imageIsCrop;
+  Uint8List? imageBytes; // csak mentéskor használt, átmeneti
   String? ocrText;
+
+  // Tanulás a javításokból
+  bool learned; // a jóváhagyott érték már bekerült a számjegy-statisztikába
+  String? localFix; // a tanult javítás leírása, ha a helyi felismerést módosította
 
   Reading({
     this.id,
     this.meterId,
-    required this.imagePath,
     required this.takenAt,
     this.localValue,
     this.localRaw,
@@ -241,14 +247,18 @@ class Reading {
     this.matchScore,
     this.imgHash,
     this.note,
-    this.cropPath,
+    this.hasImage = false,
+    this.imageIsCrop = false,
+    this.imageBytes,
     this.ocrText,
+    this.learned = false,
+    this.localFix,
   });
 
   Map<String, Object?> toMap() => {
         'id': id,
         'meter_id': meterId,
-        'image_path': imagePath,
+        'image_path': '',
         'taken_at': takenAt.millisecondsSinceEpoch,
         'local_value': localValue,
         'local_raw': localRaw,
@@ -264,14 +274,17 @@ class Reading {
         'match_score': matchScore,
         'img_hash': imgHash,
         'note': note,
-        'crop_path': cropPath,
+        'crop_path': null,
         'ocr_text': ocrText,
+        'image_is_crop': imageIsCrop ? 1 : 0,
+        'learned': learned ? 1 : 0,
+        'local_fix': localFix,
+        if (imageBytes != null) 'image': imageBytes,
       };
 
   factory Reading.fromMap(Map<String, Object?> m) => Reading(
         id: m['id'] as int?,
         meterId: m['meter_id'] as int?,
-        imagePath: m['image_path'] as String,
         takenAt: DateTime.fromMillisecondsSinceEpoch(m['taken_at'] as int),
         localValue: (m['local_value'] as num?)?.toDouble(),
         localRaw: m['local_raw'] as String?,
@@ -287,7 +300,10 @@ class Reading {
         matchScore: (m['match_score'] as num?)?.toDouble(),
         imgHash: m['img_hash'] as String?,
         note: m['note'] as String?,
-        cropPath: m['crop_path'] as String?,
+        hasImage: (m['has_image'] as int?) == 1,
+        imageIsCrop: (m['image_is_crop'] as int?) == 1,
         ocrText: m['ocr_text'] as String?,
+        learned: (m['learned'] as int?) == 1,
+        localFix: m['local_fix'] as String?,
       );
 }

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:collection';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +14,7 @@ import 'db.dart';
 import 'models.dart';
 import 'services/p1_service.dart';
 import 'services/ai_service.dart';
+import 'services/digit_learning.dart';
 import 'services/image_prep.dart';
 import 'services/local_ocr.dart';
 import 'services/meter_matcher.dart';
@@ -67,6 +70,102 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     meters = await Db.instance.meters();
     readings = await Db.instance.readings();
     refs = await Db.instance.refs();
+    notifyListeners();
+  }
+
+  // ---- Leolvasás-képek (az adatbázisban), kis gyorsítótárral ----
+  final LinkedHashMap<int, Uint8List> _imgCache = LinkedHashMap();
+  static const int _imgCacheMax = 40;
+
+  void _cachePut(int id, Uint8List b) {
+    _imgCache.remove(id);
+    _imgCache[id] = b;
+    while (_imgCache.length > _imgCacheMax) {
+      _imgCache.remove(_imgCache.keys.first);
+    }
+  }
+
+  /// A leolvasás képe (a kivágott számsor, vagy ha nem volt kivágás, a teljes kép).
+  Future<Uint8List?> imageBytes(Reading r) async {
+    final id = r.id;
+    if (id == null || !r.hasImage) return null;
+    final c = _imgCache[id];
+    if (c != null) {
+      _cachePut(id, c);
+      return c;
+    }
+    final b = await Db.instance.readingImage(id);
+    if (b != null) _cachePut(id, b);
+    return b;
+  }
+
+  /// A kép ideiglenes fájlként (az OCR-nek és az AI-nak fájl kell).
+  Future<File?> imageFile(Reading r) async {
+    final b = await imageBytes(r);
+    if (b == null) return null;
+    final tmp = await getTemporaryDirectory();
+    final f = File(p.join(tmp.path, 'rd_${r.id}.jpg'));
+    await f.writeAsBytes(b, flush: true);
+    return f;
+  }
+
+  /// Az óra bélyegképe: a legutóbbi felhasználói referencia fotó, ennek hiányában a
+  /// legutóbbi leolvasás képe.
+  Future<Uint8List?> thumbnailBytes(int meterId) async {
+    final manual = manualRefsFor(meterId);
+    if (manual.isNotEmpty) {
+      try {
+        final f = File(manual.last.path!);
+        if (f.existsSync()) return await f.readAsBytes();
+      } catch (_) {}
+    }
+    for (final r in readings) {
+      if (r.meterId == meterId && r.hasImage) return imageBytes(r);
+    }
+    return null;
+  }
+
+  // ---- Tanulás a javításokból ----
+  final Map<int, Map<String, int>> _digitStats = {};
+
+  Future<Map<String, int>> _statsFor(int meterId) async =>
+      _digitStats[meterId] ??= await Db.instance.digitStats(meterId);
+
+  /// A helyi felismerés értékének javítása a tanult számjegy-összekeverések alapján.
+  Future<({double? value, String? fix})> _applyLearned(Meter? meter, double? value) async {
+    if (meter == null || meter.id == null || value == null || !settings.learnDigits) {
+      return (value: value, fix: null);
+    }
+    final res = DigitLearning.apply(meter, value, await _statsFor(meter.id!));
+    return (value: res.value, fix: DigitLearning.encode(res.fixes));
+  }
+
+  Future<void> _learnFrom(Reading r, double finalValue) async {
+    final meter = meterById(r.meterId);
+    if (!settings.learnDigits ||
+        r.learned ||
+        meter == null ||
+        meter.id == null ||
+        r.matchMethod == 'p1' ||
+        r.localValue == null) {
+      return;
+    }
+    final read = DigitLearning.originalDigits(meter, r.localValue, r.localFix);
+    final fin = DigitLearning.digitsOf(meter, finalValue);
+    final pairs = DigitLearning.pairs(read, fin);
+    if (pairs == null) return;
+    for (final (a, b) in pairs) {
+      await Db.instance.bumpDigitStat(meter.id!, a, b);
+    }
+    _digitStats.remove(meter.id);
+    r.learned = true;
+  }
+
+  Future<void> clearLearning() async {
+    for (final m in meters) {
+      if (m.id != null) await Db.instance.clearDigitStats(m.id!);
+    }
+    _digitStats.clear();
     notifyListeners();
   }
 
@@ -137,9 +236,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> deleteMeter(int id) async {
     for (final r in readingsFor(id)) {
-      _deleteFile(r.imagePath);
-      _deleteFile(r.cropPath);
+      _imgCache.remove(r.id);
     }
+    _digitStats.remove(id);
     for (final r in manualRefsFor(id)) {
       _deleteFile(r.path);
     }
@@ -186,70 +285,73 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   int learnedRefCount(int meterId) =>
       refs.where((r) => r.meterId == meterId && r.path == null).length;
 
-  /// Az óra bélyegképe: a legutóbbi felhasználói referencia fotó, ennek
-  /// hiányában a legutóbbi leolvasás képe.
-  String? thumbnailFor(int meterId) {
-    final manual = manualRefsFor(meterId);
-    if (manual.isNotEmpty && File(manual.last.path!).existsSync()) return manual.last.path;
-    for (final r in readings) {
-      if (r.meterId == meterId && File(r.imagePath).existsSync()) return r.imagePath;
-    }
-    return null;
-  }
-
   // ---- Új fénykép feldolgozása ----
 
   /// `crop`: a kameranézet keretének helyzete a képen. Ha meg van adva, a
   /// mérőállást csak a kivágott részből olvassuk, a teljes kép OCR szövegét
   /// pedig a gyári szám alapú azonosításra és javaslatra használjuk.
   Future<Reading> addPhoto(String srcPath, {CropFraction? crop}) async {
-    final dir = await _imageDir();
+    final tmp = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
-    final dest = p.join(dir.path, 'm_$stamp.jpg');
-    String? cropPath;
+    final fullFile = File(p.join(tmp.path, 'm_$stamp.jpg'));
+    File? cropFile;
+    Uint8List stored;
 
     final prep = await ImagePrep.prepare(srcPath, crop: crop);
     if (prep == null) {
-      await File(srcPath).copy(dest);
+      await File(srcPath).copy(fullFile.path);
+      stored = await fullFile.readAsBytes();
     } else {
-      await File(dest).writeAsBytes(prep.full);
+      await fullFile.writeAsBytes(prep.full);
+      stored = prep.full;
       if (prep.crop != null) {
-        cropPath = p.join(dir.path, 'm_${stamp}_crop.jpg');
-        await File(cropPath).writeAsBytes(prep.crop!);
+        cropFile = File(p.join(tmp.path, 'm_${stamp}_crop.jpg'));
+        await cropFile.writeAsBytes(prep.crop!);
+        stored = prep.crop!; // leolvasásonként egy kép: a számsor
       }
     }
 
-    final fullText = await LocalOcr.recognize(dest);
-    final match = await MeterMatcher.identify(
-      dest,
-      meters,
-      refs,
-      settings.matchThreshold,
-      ocrText: fullText.text,
-    );
-    final meter = meterById(match.meterId);
-    final local = cropPath != null
-        ? await LocalOcr.read(cropPath, meter, enhance: settings.enhanceOcr)
-        : LocalOcr.digitsFrom(fullText, meter);
+    try {
+      final fullText = await LocalOcr.recognize(fullFile.path);
+      final match = await MeterMatcher.identify(
+        fullFile.path,
+        meters,
+        refs,
+        settings.matchThreshold,
+        ocrText: fullText.text,
+      );
+      final meter = meterById(match.meterId);
+      final local = cropFile != null
+          ? await LocalOcr.read(cropFile.path, meter, enhance: settings.enhanceOcr)
+          : LocalOcr.digitsFrom(fullText, meter);
+      final fixed = await _applyLearned(meter, local.value);
 
-    final r = Reading(
-      meterId: match.meterId,
-      imagePath: dest,
-      cropPath: cropPath,
-      ocrText: fullText.text,
-      takenAt: DateTime.now(),
-      localValue: local.value,
-      localRaw: local.raw,
-      aiStatus: (settings.autoProcess && settings.active != null) ? 'pending' : 'none',
-      barcode: match.barcode,
-      matchMethod: match.method,
-      matchScore: match.method == null ? null : match.score,
-      imgHash: match.hash,
-    );
-    r.id = await Db.instance.insertReading(r);
-    await reload();
-    unawaited(processPending());
-    return r;
+      final r = Reading(
+        meterId: match.meterId,
+        hasImage: true,
+        imageIsCrop: cropFile != null,
+        imageBytes: stored,
+        ocrText: fullText.text,
+        takenAt: DateTime.now(),
+        localValue: fixed.value,
+        localRaw: local.raw,
+        localFix: fixed.fix,
+        aiStatus: (settings.autoProcess && settings.active != null) ? 'pending' : 'none',
+        barcode: match.barcode,
+        matchMethod: match.method,
+        matchScore: match.method == null ? null : match.score,
+        imgHash: match.hash,
+      );
+      r.id = await Db.instance.insertReading(r);
+      r.imageBytes = null;
+      _cachePut(r.id!, stored);
+      await reload();
+      unawaited(processPending());
+      return r;
+    } finally {
+      _deleteFile(fullFile.path);
+      _deleteFile(cropFile?.path);
+    }
   }
 
   // ---- P1 mérő (helyi hálózat) ----
@@ -260,7 +362,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<Reading> saveP1Reading(Meter m, double value, {String? note}) async {
     final r = Reading(
       meterId: m.id,
-      imagePath: '',
       takenAt: DateTime.now(),
       localValue: value,
       localRaw: 'p1',
@@ -333,7 +434,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (meter == null) return const LiveSample(null, null, '');
     final local = await LocalOcr.read(cropFile.path, meter, enhance: settings.enhanceOcr);
-    return LiveSample(meter.id, local.value, local.raw);
+    final fixed = await _applyLearned(meter, local.value);
+    return LiveSample(meter.id, fixed.value, local.raw);
   }
 
   Future<void> assignMeter(Reading r, int? meterId) async {
@@ -342,10 +444,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     r.matchScore = null;
     final meter = meterById(meterId);
     if (meter != null) {
-      final local = await LocalOcr.read(r.cropPath ?? r.imagePath, meter,
-          enhance: settings.enhanceOcr && r.cropPath != null);
-      r.localValue = local.value;
-      r.localRaw = local.raw;
+      final img = await imageFile(r);
+      if (img != null) {
+        final local =
+            await LocalOcr.read(img.path, meter, enhance: settings.enhanceOcr && r.imageIsCrop);
+        final fixed = await _applyLearned(meter, local.value);
+        r.localValue = fixed.value;
+        r.localRaw = local.raw;
+        r.localFix = fixed.fix;
+        _deleteFile(img.path);
+      }
       if (r.aiStatus == 'none' && settings.autoProcess && settings.active != null) {
         r.aiStatus = 'pending';
       }
@@ -369,6 +477,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> confirm(Reading r, double value) async {
     r.value = value;
     r.confirmed = true;
+    await _learnFrom(r, value);
     await Db.instance.updateReading(r);
     if (r.meterId != null && r.imgHash != null) {
       await Db.instance.addRef(r.meterId!, r.imgHash!);
@@ -383,8 +492,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> deleteReading(Reading r) async {
-    _deleteFile(r.imagePath);
-    _deleteFile(r.cropPath);
+    _imgCache.remove(r.id);
     await Db.instance.deleteReading(r.id!);
     await reload();
   }
@@ -413,13 +521,18 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       for (final r in todo) {
         final meter = meterById(r.meterId);
         final last = lastConfirmed(r.meterId, before: r.takenAt, excludeId: r.id)?.value;
-        final imagePath =
-            (settings.aiUseCrop && r.cropPath != null) ? r.cropPath! : r.imagePath;
+        final imageFile0 = await this.imageFile(r);
+        if (imageFile0 == null) {
+          r.aiStatus = 'error';
+          r.aiError = 'Nincs kép a leolvasáshoz.';
+          await Db.instance.updateReading(r);
+          continue;
+        }
         try {
           final res = await AiService.read(
             profile: profile,
             settings: settings,
-            image: File(imagePath),
+            image: imageFile0,
             meter: meter,
             lastValue: last,
           );
@@ -460,13 +573,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final files = <XFile>[];
     for (final r in rows) {
       final m = meterById(r.meterId);
-      // a kivágott számsor a betanításhoz a legjobb példa
-      final path = (r.cropPath != null && File(r.cropPath!).existsSync()) ? r.cropPath! : r.imagePath;
-      if (m == null || !File(path).existsSync()) continue;
+      if (m == null || !r.hasImage) continue;
+      final b = await imageBytes(r);
+      if (b == null) continue;
+      final tmpDir = await getTemporaryDirectory();
+      final imgFile = File(p.join(tmpDir.path, 'r${r.id}.jpg'));
+      await imgFile.writeAsBytes(b, flush: true);
       final d = m.splitDigits(r.value!);
       lines.add(jsonEncode({
-        'image': p.basename(path),
-        'cropped': path == r.cropPath,
+        'image': p.basename(imgFile.path),
+        'cropped': r.imageIsCrop,
         'meter_type': m.type,
         'display': m.display,
         'unit': m.unit,
@@ -477,7 +593,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         'value': r.value,
         'taken_at': r.takenAt.toIso8601String(),
       }));
-      files.add(XFile(path));
+      files.add(XFile(imgFile.path));
     }
     final tmp = await getTemporaryDirectory();
     final f = File(p.join(tmp.path, 'dataset.jsonl'));
