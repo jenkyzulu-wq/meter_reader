@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../services/ai_service.dart';
 import '../build_info.dart';
 import 'about_screen.dart';
+import 'backup_screen.dart';
 import '../services/scan_feedback.dart';
 import '../settings.dart';
 import '../theme.dart';
@@ -297,6 +298,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const Text('Több egyezés megbízhatóbb, de tovább tart.'),
           const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Csak éles képet használjon'),
+            subtitle: const Text(
+                'Élő beolvasásnál az életlen mintát eldobja, és újra élességet állít, '
+                'így csak éles képből olvas.'),
+            value: s.sharpOnly,
+            onChanged: (v) {
+              setState(() => s.sharpOnly = v);
+              app.saveSettings();
+            },
+          ),
+          if (s.sharpOnly) ...[
+            Text('Élesség alsó határa: ${s.sharpMin}'),
+            Slider(
+              min: 0,
+              max: 1000,
+              divisions: 100,
+              label: '${s.sharpMin}',
+              value: s.sharpMin.clamp(0, 1000).toDouble(),
+              onChanged: (v) => setState(() => s.sharpMin = v.round()),
+              onChangeEnd: (_) => app.saveSettings(),
+            ),
+            const Text('Az életlen minták üzenetében látod a mért élességet; ha sok éles kép is '
+                'elutasításra kerül, csökkentsd a határt, ha életlenből is olvas, növeld.'),
+            const SizedBox(height: 8),
+          ],
           Text('Szünet két mintavétel között: ${(s.liveIntervalMs / 1000).toStringAsFixed(1).replaceAll('.', ',')} mp'),
           Slider(
             min: 0,
@@ -492,6 +520,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: () => app.exportDataset(),
           ),
           const Divider(height: 32),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.backup_outlined),
+            title: const Text('Mentés és visszaállítás'),
+            subtitle: const Text('JSON fájl a képekkel, egyből megosztható (e-mail, felhő)'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => const BackupScreen())),
+          ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.info_outline),

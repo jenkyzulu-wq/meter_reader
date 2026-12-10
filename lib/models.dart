@@ -66,7 +66,8 @@ class Meter {
     this.maxCurrentA = 16,
   });
 
-  bool get hasP1 => (p1Host ?? '').trim().isNotEmpty;
+  /// P1 csak a villany- és a gázóránál van (a vízóra értéke nem jön a P1 portról).
+  bool get hasP1 => type != 'water' && (p1Host ?? '').trim().isNotEmpty;
 
   bool get isLcd => display == 'lcd';
 

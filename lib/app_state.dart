@@ -14,6 +14,7 @@ import 'db.dart';
 import 'models.dart';
 import 'services/p1_service.dart';
 import 'services/ai_service.dart';
+import 'services/backup_service.dart';
 import 'services/digit_learning.dart';
 import 'services/image_prep.dart';
 import 'services/local_ocr.dart';
@@ -25,7 +26,12 @@ class LiveSample {
   final int? meterId;
   final double? value;
   final String raw;
-  const LiveSample(this.meterId, this.value, this.raw);
+  final double? sharpness;
+  final double? brightness;
+
+  /// Az élesség-ellenőrzés elutasította a mintát (nem történt felismerés).
+  final bool blurry;
+  const LiveSample(this.meterId, this.value, this.raw, {this.sharpness, this.brightness, this.blurry = false});
 }
 
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
@@ -123,6 +129,34 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (r.meterId == meterId && r.hasImage) return imageBytes(r);
     }
     return null;
+  }
+
+  // ---- Mentés és visszaállítás ----
+  /// Elkészíti a mentésfájlt (ideiglenes mappában), és megjegyzi az idejét.
+  Future<File> createBackup({required bool withImages}) async {
+    final tmp = await getTemporaryDirectory();
+    final f = await BackupService.create(tmp, withImages: withImages);
+    settings.lastBackupMs = DateTime.now().millisecondsSinceEpoch;
+    await settings.save();
+    notifyListeners();
+    return f;
+  }
+
+  Future<void> shareBackup(File f) => Share.shareXFiles(
+        [XFile(f.path, mimeType: 'application/json')],
+        subject: 'Óraleolvasó mentés',
+        text: 'Óraleolvasó mentés (${p.basename(f.path)})',
+      );
+
+  Future<BackupInfo> inspectBackup(File f) async => (await BackupService.read(f)).info;
+
+  /// A mentésből visszaállítja az összes órát, mérést, képet és tanult adatot.
+  Future<void> restoreBackup(File f) async {
+    final parsed = await BackupService.read(f);
+    await BackupService.restore(parsed.data, await _imageDir());
+    _imgCache.clear();
+    _digitStats.clear();
+    await reload();
   }
 
   // ---- Tanulás a javításokból ----
@@ -412,8 +446,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// a teljes képről azonosítja (vonalkód, gyári szám, kép); ha csak egy óra van, azt használja.
   Future<LiveSample> sampleFrame(String srcPath, CropFraction crop, {int? lockedMeterId}) async {
     final locked = meterById(lockedMeterId) ?? (meters.length == 1 ? meters.first : null);
-    final prep = await ImagePrep.prepare(srcPath, crop: crop, cropOnly: locked != null);
+    final prep =
+        await ImagePrep.prepare(srcPath, crop: crop, cropOnly: locked != null, measure: true);
     if (prep == null || prep.crop == null) return const LiveSample(null, null, '');
+    final sharp = prep.sharpness, bright = prep.brightness;
+    if (settings.sharpOnly && sharp != null && sharp < settings.sharpMin) {
+      // életlen kép: nem is próbálunk olvasni belőle
+      return LiveSample(locked?.id, null, '', sharpness: sharp, brightness: bright, blurry: true);
+    }
     final tmp = await getTemporaryDirectory();
     final cropFile = File(p.join(tmp.path, 'live_crop.jpg'));
     await cropFile.writeAsBytes(prep.crop!);
@@ -432,10 +472,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       );
       meter = meterById(match.meterId);
     }
-    if (meter == null) return const LiveSample(null, null, '');
+    if (meter == null) return LiveSample(null, null, '', sharpness: sharp, brightness: bright);
     final local = await LocalOcr.read(cropFile.path, meter, enhance: settings.enhanceOcr);
     final fixed = await _applyLearned(meter, local.value);
-    return LiveSample(meter.id, fixed.value, local.raw);
+    return LiveSample(meter.id, fixed.value, local.raw, sharpness: sharp, brightness: bright);
   }
 
   Future<void> assignMeter(Reading r, int? meterId) async {

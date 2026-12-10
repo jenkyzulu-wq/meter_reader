@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../widgets/comparison_card.dart';
 import '../widgets/readings_table.dart';
 import '../app_state.dart';
 import '../format.dart';
@@ -15,6 +16,8 @@ import '../widgets/chart_tooltip.dart';
 import '../widgets/days_field.dart';
 import '../widgets/lcd.dart';
 import '../widgets/p1_live_card.dart';
+import '../widgets/reading_summary.dart';
+import '../services/p1_service.dart';
 import 'home_screen.dart' show dateTimeFmt, dateFmt;
 import 'meter_edit_screen.dart';
 import 'p1_read_screen.dart';
@@ -29,6 +32,31 @@ class MeterDetailScreen extends StatefulWidget {
 }
 
 class _MeterDetailScreenState extends State<MeterDetailScreen> {
+  bool _p1Saving = false;
+
+  /// Egy gombnyomásra lekéri és elmenti a P1 mérő aktuális állását részeredményként.
+  Future<void> _saveP1Now(AppState app, Meter meter) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _p1Saving = true);
+    try {
+      final (_, v) = await P1Service.readValue(meter);
+      final r = await app.saveP1Reading(meter, v, note: 'P1 (kézi): ${meter.p1Field}');
+      if (!mounted) return;
+      if (app.settings.showSummary) {
+        await showReadingSummary(context, app, r);
+      } else {
+        messenger.showSnackBar(SnackBar(
+            content: Text('Elmentve: ${meter.format(v)} ${meter.unit}')));
+      }
+    } on P1Exception catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('A P1 leolvasás nem sikerült: ${e.message}')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('A P1 leolvasás nem sikerült: $e')));
+    } finally {
+      if (mounted) setState(() => _p1Saving = false);
+    }
+  }
+
   late int _statDays;
   late int _readDays;
   late int _barDays;
@@ -189,6 +217,19 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
               MaterialPageRoute(builder: (_) => MeterEditScreen(meter: meter)),
             ),
           ),
+          if (meter.hasP1) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                onPressed: _p1Saving ? null : () => _saveP1Now(app, meter),
+                icon: _p1Saving
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.sensors),
+                label: const Text('P1 állás mentése most (részeredmény)'),
+              ),
+            ),
+          ],
           if (meter.hasP1 && meter.type == 'electric') ...[
             const SizedBox(height: 8),
             P1LiveCard(meter: meter),
@@ -297,6 +338,10 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
                 ? _BucketChart(buckets: bk.items, stepDays: bk.stepDays, meter: meter)
                 : const Center(child: Text('Még nincs elég adat')),
           ),
+          const SizedBox(height: 16),
+
+          // --- Összehasonlítás a tavalyi időszakkal ---
+          ComparisonCard(meter: meter, stats: stats),
           const SizedBox(height: 16),
 
           // --- Mérések listája ---

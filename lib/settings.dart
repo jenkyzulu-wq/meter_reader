@@ -88,7 +88,14 @@ class Settings {
   bool liveScan; // a kamera folyamatosan mintát vesz, fotó nélkül
   bool feedbackVibrate; // rezgés sikeres beolvasáskor
   bool feedbackBeep; // pityegés sikeres beolvasáskor
+  double? weatherLat; // az időjárási adatok helye (fűtési napfok)
+  double? weatherLon;
+  String weatherPlace;
   String githubRepo; // 'tulajdonos/repo' a frissítés kereséséhez
+  int lastBackupMs; // az utolsó mentés ideje (0 = még nem volt)
+  bool sharpOnly; // élő mintavételnél csak éles képet fogad el
+  int sharpMin; // az élesség alsó határa (lásd ImagePrep.measureSharpness)
+  String torchMode; // off | auto | on
   bool learnDigits; // tanulás a kézi javításokból
   int p1IntervalSec; // a P1 pillanatnyi értékek frissítési ideje
   int liveIntervalMs; // szünet két élő mintavétel között
@@ -129,7 +136,14 @@ class Settings {
     this.liveIntervalMs = 300,
     this.p1IntervalSec = 5,
     this.learnDigits = true,
+    this.sharpOnly = true,
+    this.sharpMin = 150,
+    this.torchMode = 'off',
+    this.lastBackupMs = 0,
     this.githubRepo = '',
+    this.weatherLat,
+    this.weatherLon,
+    this.weatherPlace = '',
     this.enhanceOcr = true,
     this.feedbackVibrate = true,
     this.feedbackBeep = true,
@@ -179,7 +193,14 @@ class Settings {
         'liveIntervalMs': liveIntervalMs,
         'p1IntervalSec': p1IntervalSec,
         'learnDigits': learnDigits,
+        'sharpOnly': sharpOnly,
+        'sharpMin': sharpMin,
+        'torchMode': torchMode,
+        'lastBackupMs': lastBackupMs,
         'githubRepo': githubRepo,
+        'weatherLat': weatherLat,
+        'weatherLon': weatherLon,
+        'weatherPlace': weatherPlace,
         'enhanceOcr': enhanceOcr,
         'feedbackVibrate': feedbackVibrate,
         'feedbackBeep': feedbackBeep,
@@ -207,8 +228,15 @@ class Settings {
         liveScan: (j['liveScan'] as bool?) ?? true,
         feedbackVibrate: (j['feedbackVibrate'] as bool?) ?? true,
         feedbackBeep: (j['feedbackBeep'] as bool?) ?? true,
+        lastBackupMs: (j['lastBackupMs'] as num?)?.toInt() ?? 0,
+        sharpOnly: (j['sharpOnly'] as bool?) ?? true,
+        sharpMin: ((j['sharpMin'] as num?)?.toInt() ?? 150).clamp(0, 1000).toInt(),
+        torchMode: ['off', 'auto', 'on'].contains(j['torchMode']) ? j['torchMode'] as String : 'off',
         learnDigits: (j['learnDigits'] as bool?) ?? true,
         githubRepo: (j['githubRepo'] as String?) ?? '',
+        weatherLat: (j['weatherLat'] as num?)?.toDouble(),
+        weatherLon: (j['weatherLon'] as num?)?.toDouble(),
+        weatherPlace: (j['weatherPlace'] as String?) ?? '',
         p1IntervalSec: ((j['p1IntervalSec'] as num?)?.toInt() ?? 5).clamp(1, 60).toInt(),
         liveIntervalMs: ((j['liveIntervalMs'] as num?)?.toInt() ?? 300).clamp(0, 5000).toInt(),
         enhanceOcr: (j['enhanceOcr'] as bool?) ?? true,

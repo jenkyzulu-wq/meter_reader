@@ -237,3 +237,20 @@ MIT, lásd a `LICENSE` fájlt.
 - **Tanulás:** jóváhagyáskor az app megjegyzi óránként, hogy a helyi felismerés melyik számjegyet minek olvasta, és mi lett a végleges. Ha egy számjegyet legalább 2 alkalommal, és az olvasások legalább felében ugyanarra javítottál, a következő felismerésnél automatikusan átírja (a leolvasás nézetén jelzi). Egy leolvasásból csak akkor tanul, ha legfeljebb 2 számjegy tért el. Beállítások > Beolvasás: kapcsoló és "Tanult javítások törlése".
 - **Képek:** leolvasásonként egy kép (a kivágott számsor, vagy ha nem volt kivágás, a teljes kép) az SQLite adatbázis `image` oszlopában (BLOB). A listák a képeket nem töltik be. Adatbázis-verzió: 8 (a régi fájlok átmásolódnak).
 - **Mérések táblázata:** az óra adatlapján lapozható DataTable (10/25/50/100 sor oldalanként).
+
+## Mentés és visszaállítás
+
+Beállítások > Mentés és visszaállítás. A mentés egy JSON fájl (`oraleolvaso-mentes-ÉÉÉÉHHNN-ÓÓPP.json`): fejléc
+(formátum- és sémaverzió, app verzió, idő, darabszámok), `meters`, `meter_refs`, `readings`, `digit_stats`,
+a képek base64-ként, a végén SHA-256 ellenőrző összeg. A megosztás a rendszer megosztó ablakával történik
+(e-mail, felhő, mentés a telefonra). Visszaállításkor a fájlt ellenőrzi (összeg, verzió, hivatkozások), megmutatja
+a tartalmát, majd egyetlen tranzakcióban lecseréli az adatbázist; hiba esetén az eredeti adatok megmaradnak.
+Újabb app által készített mentést nem fogad el. Az AI kulcsa és a beállítások nincsenek a mentésben.
+
+## Összehasonlítás és fűtési napfok
+
+Az óra adatlapján "Összehasonlítás a tavalyi időszakkal": ez a hónap eddig, előző hónap, idei év eddig és az elmúlt 12 hónap,
+mindegyik a tavalyi azonos időszakkal (a mérések közötti értékeket lineárisan interpolálja). Gázóránál a hely megadása után
+fűtési napfokkal (20/12: napi középhőmérséklet <= 12 °C esetén 20 - t) is igazítja az időjáráshoz. A hőmérsékletet az
+Open-Meteo ingyenes szolgáltatás adja (helységkeresés + napi középhőmérséklet), a letöltött napok az adatbázis
+`daily_temps` táblájában maradnak, így később offline is működik. A tavalyi időszakhoz tavalyi mérések kellenek.

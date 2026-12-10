@@ -260,7 +260,7 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
     m.billingDate = _billingDate;
     m.periodMonths = _periodMonths;
     m.billingStartValue = _num(_startVal.text);
-    m.p1Host = _nullIfEmpty(_p1Host.text);
+    m.p1Host = _type == 'water' ? null : _nullIfEmpty(_p1Host.text);
     m.p1Path = _nullIfEmpty(_p1Path.text) ?? '/api/v1/data';
     m.p1Field = _nullIfEmpty(_p1Field.text) ?? Meter.defaultP1Field(_type);
     m.p1Auto = _p1Auto && m.p1Host != null;
@@ -542,75 +542,77 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
             ),
           ],
 
-          _section('P1 mérő (helyi hálózat)'),
-          Text(
-            'Ha az óra P1 portjához csatlakozik egy hálózati P1 mérő (pl. HomeWizard P1), '
-            'az app a helyi hálózaton át, fényképezés nélkül is ki tudja olvasni a '
-            'mérőállást. Csak az otthoni Wi-Fi-n működik.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _p1Host,
-            keyboardType: TextInputType.url,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              labelText: 'A P1 mérő IP címe',
-              hintText: '192.168.1.50',
-              prefixIcon: Icon(Icons.router),
+          if (_type != 'water') ...[
+            _section('P1 mérő (helyi hálózat)'),
+            Text(
+              'Ha az óra P1 portjához csatlakozik egy hálózati P1 mérő (pl. HomeWizard P1), '
+              'az app a helyi hálózaton át, fényképezés nélkül is ki tudja olvasni a '
+              'mérőállást. Csak az otthoni Wi-Fi-n működik.',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _p1Field,
-            decoration: InputDecoration(
-              labelText: 'Mérőállás mező a válaszban',
-              helperText: 'Villany összes fogyasztás: total_power_import_kwh',
-              helperMaxLines: 2,
+            const SizedBox(height: 12),
+            TextField(
+              controller: _p1Host,
+              keyboardType: TextInputType.url,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'A P1 mérő IP címe',
+                hintText: '192.168.1.50',
+                prefixIcon: Icon(Icons.router),
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final f in const [
-                ('Összes (1.8.0)', 'total_power_import_kwh'),
-                ('1. tarifa (1.8.1)', 'total_power_import_t1_kwh'),
-                ('2. tarifa (1.8.2)', 'total_power_import_t2_kwh'),
-                ('Gáz', 'total_gas_m3'),
-              ])
-                ActionChip(
-                  label: Text(f.$1),
-                  onPressed: () => setState(() => _p1Field.text = f.$2),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _p1Path,
-            decoration: const InputDecoration(
-              labelText: 'Végpont',
-              helperText: 'HomeWizard P1: /api/v1/data',
+            const SizedBox(height: 12),
+            TextField(
+              controller: _p1Field,
+              decoration: InputDecoration(
+                labelText: 'Mérőállás mező a válaszban',
+                helperText: 'Villany összes fogyasztás: total_power_import_kwh',
+                helperMaxLines: 2,
+              ),
             ),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Naponta egyszer automatikus lekérés'),
-            subtitle: const Text(
-                'Az app megnyitásakor, illetve nyitott appnál a nap első sikeres lekérdezésekor '
-                'új mérést ment. Háttérszolgáltatás nincs: ha nem nyitod meg az appot, nem fut.'),
-            value: _p1Auto,
-            onChanged: _p1Host.text.trim().isEmpty ? null : (v) => setState(() => _p1Auto = v),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.tonalIcon(
-              icon: const Icon(Icons.wifi_find),
-              label: const Text('Kapcsolat kipróbálása'),
-              onPressed: _p1Host.text.trim().isEmpty ? null : _testP1,
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final f in const [
+                  ('Összes (1.8.0)', 'total_power_import_kwh'),
+                  ('1. tarifa (1.8.1)', 'total_power_import_t1_kwh'),
+                  ('2. tarifa (1.8.2)', 'total_power_import_t2_kwh'),
+                  ('Gáz', 'total_gas_m3'),
+                ])
+                  ActionChip(
+                    label: Text(f.$1),
+                    onPressed: () => setState(() => _p1Field.text = f.$2),
+                  ),
+              ],
             ),
-          ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _p1Path,
+              decoration: const InputDecoration(
+                labelText: 'Végpont',
+                helperText: 'HomeWizard P1: /api/v1/data',
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Naponta egyszer automatikus lekérés'),
+              subtitle: const Text(
+                  'Az app megnyitásakor, illetve nyitott appnál a nap első sikeres lekérdezésekor '
+                  'új mérést ment. Háttérszolgáltatás nincs: ha nem nyitod meg az appot, nem fut.'),
+              value: _p1Auto,
+              onChanged: _p1Host.text.trim().isEmpty ? null : (v) => setState(() => _p1Auto = v),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonalIcon(
+                icon: const Icon(Icons.wifi_find),
+                label: const Text('Kapcsolat kipróbálása'),
+                onPressed: _p1Host.text.trim().isEmpty ? null : _testP1,
+              ),
+            ),
+          ],
 
           _section('Azonosítás'),
           TextField(

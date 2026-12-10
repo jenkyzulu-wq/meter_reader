@@ -140,6 +140,7 @@ class _CameraScreenState extends State<CameraScreen>
         _controller = c;
         _torch = false;
       });
+      if (context.read<AppState>().settings.torchMode == 'on') await _setTorch(true);
       if (_live) unawaited(_liveLoop());
     } on CameraException catch (e) {
       if (!mounted) return;
@@ -267,6 +268,14 @@ class _CameraScreenState extends State<CameraScreen>
       _deleteQuiet(shot.path);
       rethrow;
     }
+    // automatikus zseblámpa: sötét képnél be, vakító fénynél ki
+    if (app.settings.torchMode == 'auto' && sample.brightness != null && mounted) {
+      if (!_torch && sample.brightness! < 70) {
+        await _setTorch(true);
+      } else if (_torch && sample.brightness! > 215) {
+        await _setTorch(false);
+      }
+    }
     // közben megváltozhatott a keret, az óra vagy a mód: az ilyen minta eldobandó
     final cropNow = _cropFraction();
     final stale = !mounted ||
@@ -280,6 +289,14 @@ class _CameraScreenState extends State<CameraScreen>
       return;
     }
 
+    if (sample.blurry) {
+      _deleteQuiet(shot.path);
+      setState(() => _liveText =
+          'Életlen kép (élesség ${sample.sharpness?.round()} / ${app.settings.sharpMin}). '
+          'Tartsd mozdulatlanul, vagy menj kicsit távolabb.');
+      unawaited(_refocus(c)); // új élességállítás a keret közepére
+      return;
+    }
     if (sample.meterId == null) {
       _deleteQuiet(shot.path);
       setState(() => _liveText =
@@ -313,12 +330,37 @@ class _CameraScreenState extends State<CameraScreen>
     }
   }
 
-  Future<void> _toggleTorch() async {
+  Future<void> _setTorch(bool on) async {
     final c = _controller;
     if (c == null) return;
     try {
-      await c.setFlashMode(_torch ? FlashMode.off : FlashMode.torch);
-      if (mounted) setState(() => _torch = !_torch);
+      await c.setFlashMode(on ? FlashMode.torch : FlashMode.off);
+      if (mounted) setState(() => _torch = on);
+    } catch (_) {}
+  }
+
+  /// Zseblámpa-mód váltása: ki -> automatikus -> be. A választás megmarad.
+  Future<void> _cycleTorch() async {
+    final s = context.read<AppState>().settings;
+    s.torchMode = switch (s.torchMode) {
+      'off' => 'auto',
+      'auto' => 'on',
+      _ => 'off',
+    };
+    unawaited(s.save());
+    setState(() {});
+    await _setTorch(s.torchMode == 'on');
+  }
+
+  DateTime _lastRefocus = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> _refocus(CameraController c) async {
+    final now = DateTime.now();
+    if (now.difference(_lastRefocus).inMilliseconds < 1500) return;
+    _lastRefocus = now;
+    try {
+      await c.setFocusMode(FocusMode.auto);
+      await c.setFocusPoint(Offset(_cx.clamp(0.0, 1.0).toDouble(), _cy.clamp(0.0, 1.0).toDouble()));
     } catch (_) {}
   }
 
@@ -495,10 +537,18 @@ class _CameraScreenState extends State<CameraScreen>
                     },
                   ),
                   IconButton(
-                    tooltip: _torch ? 'Zseblámpa ki' : 'Zseblámpa be',
+                    tooltip: switch (context.read<AppState>().settings.torchMode) {
+                      'auto' => 'Zseblámpa: automatikus (sötétben bekapcsol)',
+                      'on' => 'Zseblámpa: be',
+                      _ => 'Zseblámpa: ki',
+                    },
                     color: Colors.white,
-                    icon: Icon(_torch ? Icons.flash_on : Icons.flash_off),
-                    onPressed: c == null ? null : _toggleTorch,
+                    icon: Icon(switch (context.read<AppState>().settings.torchMode) {
+                      'auto' => Icons.flash_auto,
+                      'on' => Icons.flash_on,
+                      _ => Icons.flash_off,
+                    }),
+                    onPressed: c == null ? null : _cycleTorch,
                   ),
                 ],
               ),

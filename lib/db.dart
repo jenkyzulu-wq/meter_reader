@@ -8,6 +8,7 @@ import 'models.dart';
 
 class Db {
   Db._();
+  static const int schemaVersion = 9;
   static final Db instance = Db._();
 
   Database? _db;
@@ -18,7 +19,7 @@ class Db {
     final dir = await getDatabasesPath();
     return openDatabase(
       p.join(dir, 'meter_reader.db'),
-      version: 8,
+      version: schemaVersion,
       onCreate: (d, v) async {
         await d.execute('''
           CREATE TABLE meters(
@@ -85,6 +86,7 @@ class Db {
             local_fix TEXT
           )''');
         await _createDigitStats(d);
+        await _createDailyTemps(d);
         await d.execute('CREATE INDEX idx_readings_meter ON readings(meter_id, taken_at)');
       },
       onUpgrade: (d, oldV, newV) async {
@@ -145,8 +147,16 @@ class Db {
           await _createDigitStats(d);
           await _moveImagesIntoDb(d);
         }
+        // v8 -> v9: napi középhőmérséklet gyorsítótár (fűtési napfok)
+        if (oldV < 9) {
+          await _createDailyTemps(d);
+        }
       },
     );
+  }
+
+  static Future<void> _createDailyTemps(Database d) async {
+    await d.execute('CREATE TABLE IF NOT EXISTS daily_temps(day TEXT PRIMARY KEY, t REAL NOT NULL)');
   }
 
   static Future<void> _createDigitStats(Database d) async {
@@ -279,6 +289,61 @@ class Db {
     if (rows.isEmpty) return null;
     final v = rows.first['image'];
     return v is Uint8List ? v : (v is List<int> ? Uint8List.fromList(v) : null);
+  }
+
+  // ---- Időjárás (gyorsítótár) ----
+  static String _dk(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<Map<String, double>> tempsBetween(DateTime from, DateTime to) async {
+    final d = await db;
+    final rows = await d.query('daily_temps',
+        where: 'day >= ? AND day <= ?', whereArgs: [_dk(from), _dk(to)]);
+    return {for (final r in rows) r['day'] as String: (r['t'] as num).toDouble()};
+  }
+
+  Future<void> upsertTemps(Map<String, double> temps) async {
+    final d = await db;
+    final b = d.batch();
+    temps.forEach((day, t) => b.insert('daily_temps', {'day': day, 't': t},
+        conflictAlgorithm: ConflictAlgorithm.replace));
+    await b.commit(noResult: true);
+  }
+
+  Future<void> clearTemps() async {
+    final d = await db;
+    await d.delete('daily_temps');
+  }
+
+  // ---- Mentés / visszaállítás ----
+  static const List<String> backupTables = ['meters', 'readings', 'meter_refs', 'digit_stats'];
+
+  /// Egy tábla azonosítói (a képek soronkénti beolvasásához).
+  Future<List<int>> rowIds(String table) async {
+    final d = await db;
+    final rows = await d.query(table, columns: ['rowid AS rid'], orderBy: 'rowid');
+    return [for (final r in rows) r['rid'] as int];
+  }
+
+  Future<List<Map<String, Object?>>> tableRows(String table, {List<int>? rowids}) async {
+    final d = await db;
+    if (rowids == null) return d.query(table);
+    return d.query(table, where: 'rowid IN (${rowids.join(',')})');
+  }
+
+  /// A teljes tartalom cseréje egyetlen tranzakcióban: vagy minden megtörténik, vagy semmi.
+  Future<void> replaceAll(Map<String, List<Map<String, Object?>>> data) async {
+    final d = await db;
+    await d.transaction((txn) async {
+      for (final t in ['readings', 'meter_refs', 'digit_stats', 'meters']) {
+        await txn.delete(t);
+      }
+      for (final t in ['meters', 'meter_refs', 'readings', 'digit_stats']) {
+        for (final row in data[t] ?? const <Map<String, Object?>>[]) {
+          await txn.insert(t, row);
+        }
+      }
+    });
   }
 
   // ---- Tanulás a javításokból ----
