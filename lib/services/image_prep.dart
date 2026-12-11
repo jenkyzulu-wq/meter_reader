@@ -24,19 +24,26 @@ class PrepareArgs {
 
   /// Megméri a kivágás élességét és fényerejét (élő mintavételhez).
   final bool measure;
-  const PrepareArgs(this.bytes, this.crop, this.maxSide, {this.cropOnly = false, this.measure = false});
+
+  /// Ha > 0, az adatbázisba mentendő kisebb képet is elkészíti (a hosszabb oldal ennyi képpont).
+  final int storeSide;
+  const PrepareArgs(this.bytes, this.crop, this.maxSide,
+      {this.cropOnly = false, this.measure = false, this.storeSide = 0});
 }
 
 class PreparedImages {
   final Uint8List full;
   final Uint8List? crop;
 
+  /// Az adatbázisba mentendő, lekicsinyített kép (a számsor, vagy ha nincs kivágás, a teljes kép).
+  final Uint8List? stored;
+
   /// A kivágás élessége (a Laplace-szűrő varianciája, kontrasztnyújtás után; minél nagyobb, annál élesebb).
   final double? sharpness;
 
   /// A kivágás átlagos fényereje (0..255).
   final double? brightness;
-  const PreparedImages(this.full, this.crop, {this.sharpness, this.brightness});
+  const PreparedImages(this.full, this.crop, {this.stored, this.sharpness, this.brightness});
 }
 
 /// Élesség és fényerő mérése: a kép szürkeárnyalatos, legfeljebb 320 px széles változatán,
@@ -95,30 +102,47 @@ class PreparedImages {
 PreparedImages? prepareImagesSync(PrepareArgs a) {
   final decoded = img.decodeImage(a.bytes);
   if (decoded == null) return null;
-  var im = img.bakeOrientation(decoded);
-  final longest = max(im.width, im.height);
-  if (longest > a.maxSide) {
-    im = im.width >= im.height
-        ? img.copyResize(im, width: a.maxSide)
-        : img.copyResize(im, height: a.maxSide);
+  // az eredeti felbontású kép: a kivágás ebből készül, hogy a számjegyek a lehető
+  // legtöbb képpontot kapják (a kicsinyítés csak a teljes képet érinti)
+  final orig = img.bakeOrientation(decoded);
+
+  img.Image shrink(img.Image src, int side) {
+    final longest = max(src.width, src.height);
+    if (longest <= side) return src;
+    return src.width >= src.height
+        ? img.copyResize(src, width: side, interpolation: img.Interpolation.average)
+        : img.copyResize(src, height: side, interpolation: img.Interpolation.average);
   }
-  final full = a.cropOnly ? Uint8List(0) : Uint8List.fromList(img.encodeJpg(im, quality: 90));
+
+  final full = a.cropOnly
+      ? Uint8List(0)
+      : Uint8List.fromList(img.encodeJpg(shrink(orig, a.maxSide), quality: 90));
 
   Uint8List? cropBytes;
+  Uint8List? stored;
+  double? sharp, bright;
   final c = a.crop;
   if (c != null) {
-    final x = (c.x * im.width).round().clamp(0, im.width - 1).toInt();
-    final y = (c.y * im.height).round().clamp(0, im.height - 1).toInt();
-    final w = (c.w * im.width).round().clamp(1, im.width - x).toInt();
-    final h = (c.h * im.height).round().clamp(1, im.height - y).toInt();
-    final cropped = img.copyCrop(im, x: x, y: y, width: w, height: h);
-    cropBytes = Uint8List.fromList(img.encodeJpg(cropped, quality: 92));
-    if (a.measure) {
-      final m = measureSharpness(cropped);
-      return PreparedImages(full, cropBytes, sharpness: m.sharp, brightness: m.bright);
+    final x = (c.x * orig.width).round().clamp(0, orig.width - 1).toInt();
+    final y = (c.y * orig.height).round().clamp(0, orig.height - 1).toInt();
+    final w = (c.w * orig.width).round().clamp(1, orig.width - x).toInt();
+    final h = (c.h * orig.height).round().clamp(1, orig.height - y).toInt();
+    final cropped = img.copyCrop(orig, x: x, y: y, width: w, height: h);
+    // a felismerésnek szánt kivágás: teljes felbontásban, de legfeljebb 2400 képpont
+    final forOcr = shrink(cropped, 2400);
+    cropBytes = Uint8List.fromList(img.encodeJpg(forOcr, quality: 92));
+    if (a.storeSide > 0 && !a.cropOnly) {
+      stored = Uint8List.fromList(img.encodeJpg(shrink(cropped, a.storeSide), quality: 85));
     }
+    if (a.measure) {
+      final m = measureSharpness(forOcr);
+      sharp = m.sharp;
+      bright = m.bright;
+    }
+  } else if (a.storeSide > 0 && !a.cropOnly) {
+    stored = Uint8List.fromList(img.encodeJpg(shrink(orig, a.storeSide), quality: 85));
   }
-  return PreparedImages(full, cropBytes);
+  return PreparedImages(full, cropBytes, stored: stored, sharpness: sharp, brightness: bright);
 }
 
 /// Offline felismerést segítő képváltozatok a kivágott számsorból (isolate-ban fut):
@@ -198,9 +222,11 @@ class ImagePrep {
   }
 
   static Future<PreparedImages?> prepare(String path,
-      {CropFraction? crop, bool cropOnly = false, bool measure = false}) async {
+      {CropFraction? crop, bool cropOnly = false, bool measure = false, int storeSide = 0}) async {
     final bytes = await File(path).readAsBytes();
     return compute(
-        prepareImagesSync, PrepareArgs(bytes, crop, 2048, cropOnly: cropOnly, measure: measure));
+        prepareImagesSync,
+        PrepareArgs(bytes, crop, 2048,
+            cropOnly: cropOnly, measure: measure, storeSide: storeSide));
   }
 }

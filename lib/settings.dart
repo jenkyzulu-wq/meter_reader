@@ -96,6 +96,8 @@ class Settings {
   bool sharpOnly; // élő mintavételnél csak éles képet fogad el
   int sharpMin; // az élesség alsó határa (lásd ImagePrep.measureSharpness)
   String torchMode; // off | auto | on
+  String camResolution; // medium | high | veryHigh | ultraHigh | max
+  int storeMaxSide; // a mentett kép hosszabb oldala (képpont)
   bool learnDigits; // tanulás a kézi javításokból
   int p1IntervalSec; // a P1 pillanatnyi értékek frissítési ideje
   int liveIntervalMs; // szünet két élő mintavétel között
@@ -111,6 +113,7 @@ class Settings {
   String themeMode; // system | light | dark
   int paletteIndex;
   bool amoled;
+  String controlStyle; // modern | simple | raised | inset | glossy | retro
 
   // A kameranézet keretének utolsó helyzete (a nézet méretéhez viszonyított törtek)
   double frameCx;
@@ -136,6 +139,8 @@ class Settings {
     this.liveIntervalMs = 300,
     this.p1IntervalSec = 5,
     this.learnDigits = true,
+    this.camResolution = 'ultraHigh',
+    this.storeMaxSide = 1200,
     this.sharpOnly = true,
     this.sharpMin = 150,
     this.torchMode = 'off',
@@ -150,6 +155,7 @@ class Settings {
     this.themeMode = 'system',
     this.paletteIndex = 0,
     this.amoled = false,
+    this.controlStyle = 'modern',
     this.frameCx = 0.5,
     this.frameCy = 0.5,
     this.frameW = 0.88,
@@ -193,6 +199,8 @@ class Settings {
         'liveIntervalMs': liveIntervalMs,
         'p1IntervalSec': p1IntervalSec,
         'learnDigits': learnDigits,
+        'camResolution': camResolution,
+        'storeMaxSide': storeMaxSide,
         'sharpOnly': sharpOnly,
         'sharpMin': sharpMin,
         'torchMode': torchMode,
@@ -207,6 +215,7 @@ class Settings {
         'themeMode': themeMode,
         'paletteIndex': paletteIndex,
         'amoled': amoled,
+        'controlStyle': controlStyle,
         'frameCx': frameCx,
         'frameCy': frameCy,
         'frameW': frameW,
@@ -232,6 +241,10 @@ class Settings {
         sharpOnly: (j['sharpOnly'] as bool?) ?? true,
         sharpMin: ((j['sharpMin'] as num?)?.toInt() ?? 150).clamp(0, 1000).toInt(),
         torchMode: ['off', 'auto', 'on'].contains(j['torchMode']) ? j['torchMode'] as String : 'off',
+        camResolution: ['medium', 'high', 'veryHigh', 'ultraHigh', 'max'].contains(j['camResolution'])
+            ? j['camResolution'] as String
+            : 'ultraHigh',
+        storeMaxSide: ((j['storeMaxSide'] as num?)?.toInt() ?? 1200).clamp(400, 3000).toInt(),
         learnDigits: (j['learnDigits'] as bool?) ?? true,
         githubRepo: (j['githubRepo'] as String?) ?? '',
         weatherLat: (j['weatherLat'] as num?)?.toDouble(),
@@ -248,6 +261,7 @@ class Settings {
         themeMode: (j['themeMode'] as String?) ?? 'system',
         paletteIndex: (j['paletteIndex'] as int?) ?? 0,
         amoled: (j['amoled'] as bool?) ?? false,
+        controlStyle: (j['controlStyle'] as String?) ?? 'modern',
         frameCx: (j['frameCx'] as num?)?.toDouble() ?? 0.5,
         frameCy: (j['frameCy'] as num?)?.toDouble() ?? 0.5,
         frameW: (j['frameW'] as num?)?.toDouble() ?? 0.88,

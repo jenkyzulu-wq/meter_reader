@@ -331,17 +331,17 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     File? cropFile;
     Uint8List stored;
 
-    final prep = await ImagePrep.prepare(srcPath, crop: crop);
+    final prep = await ImagePrep.prepare(srcPath, crop: crop, storeSide: settings.storeMaxSide);
     if (prep == null) {
       await File(srcPath).copy(fullFile.path);
       stored = await fullFile.readAsBytes();
     } else {
       await fullFile.writeAsBytes(prep.full);
-      stored = prep.full;
+      stored = prep.stored ?? prep.full;
       if (prep.crop != null) {
         cropFile = File(p.join(tmp.path, 'm_${stamp}_crop.jpg'));
         await cropFile.writeAsBytes(prep.crop!);
-        stored = prep.crop!; // leolvasásonként egy kép: a számsor
+        // leolvasásonként egy, lekicsinyített kép kerül az adatbázisba (a számsor)
       }
     }
 

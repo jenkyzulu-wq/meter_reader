@@ -161,15 +161,15 @@ class BackupService {
     if (j is! Map<String, dynamic> || j['format'] != format) {
       throw const BackupException('Ez nem Óraleolvasó mentésfájl.');
     }
-    final Map<String, dynamic> jMap = j as Map<String, dynamic>;
-    final fv = (jMap['formatVersion'] as num?)?.toInt() ?? 0;
-    final sv = (jMap['schemaVersion'] as num?)?.toInt() ?? 0;
+    final fv = (j['formatVersion'] as num?)?.toInt() ?? 0;
+    final sv = (j['schemaVersion'] as num?)?.toInt() ?? 0;
     if (fv > formatVersion || sv > Db.schemaVersion) {
       throw const BackupException(
           'A mentést az alkalmazás újabb verziója készítette. Frissítsd az appot (Névjegy > Frissítés keresése), majd próbáld újra.');
     }
     List<Map<String, dynamic>> list(String k) {
-      final v = jMap[k];
+      final map = j! as Map<String, dynamic>;
+      final v = map[k];
       if (v is! List) throw BackupException('Hiányzó vagy hibás szakasz: $k.');
       return [for (final e in v) if (e is Map<String, dynamic>) e];
     }
@@ -188,9 +188,9 @@ class BackupService {
     final info = BackupInfo(
       formatVersion: fv,
       schemaVersion: sv,
-      appVersion: (jMap['appVersion'] as String?) ?? '?',
-      exportedAt: DateTime.tryParse((jMap['exportedAt'] as String?) ?? '')?.toLocal() ?? DateTime.fromMillisecondsSinceEpoch(0),
-      withImages: jMap['withImages'] == true,
+      appVersion: (j['appVersion'] as String?) ?? '?',
+      exportedAt: DateTime.tryParse((j['exportedAt'] as String?) ?? '')?.toLocal() ?? DateTime.fromMillisecondsSinceEpoch(0),
+      withImages: j['withImages'] == true,
       meters: meters.length,
       readings: readings.length,
       refs: refs.length,

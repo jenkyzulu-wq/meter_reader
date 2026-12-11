@@ -9,6 +9,7 @@ import '../models.dart';
 import '../services/comparison.dart';
 import '../services/stats.dart';
 import '../services/weather_service.dart';
+import '../control_style.dart';
 
 final DateFormat _d = DateFormat('yyyy.MM.dd');
 
@@ -110,7 +111,7 @@ class _ComparisonCardState extends State<ComparisonCard> {
     final s = context.watch<AppState>().settings;
 
     if (_cmps.isEmpty) {
-      return Card(
+      return StyledCard(
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Text(
@@ -136,7 +137,7 @@ class _ComparisonCardState extends State<ComparisonCard> {
       children.add(_row(context, m, c));
     }
 
-    return Card(
+    return StyledCard(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(

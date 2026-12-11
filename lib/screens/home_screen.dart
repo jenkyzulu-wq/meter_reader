@@ -19,6 +19,7 @@ import 'meter_edit_screen.dart';
 import 'meter_list_screen.dart';
 import 'review_screen.dart';
 import 'settings_screen.dart';
+import '../control_style.dart';
 
 final DateFormat dateTimeFmt = DateFormat('yyyy.MM.dd HH:mm');
 final DateFormat dateFmt = DateFormat('yyyy.MM.dd');
@@ -173,7 +174,7 @@ class _PendingTile extends StatelessWidget {
       'error' => 'AI hiba',
       _ => 'csak helyi felismerés',
     };
-    return Card(
+    return StyledCard(
       child: ListTile(
         leading: ClipRRect(
           borderRadius: BorderRadius.circular(10),
@@ -210,7 +211,7 @@ class _MeterCard extends StatelessWidget {
       monthLine =
           'Ebben a hónapban: ${cur.consumption.toStringAsFixed(2).replaceAll('.', ',')} ${meter.unit}${cur.partial ? ' (eddig)' : ''}';
     }
-    return Card(
+    return StyledCard(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => Navigator.push(context,

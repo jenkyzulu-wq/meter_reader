@@ -13,6 +13,7 @@ import 'home_screen.dart' show dateFmt;
 import 'image_source_sheet.dart';
 import 'meter_detail_screen.dart';
 import 'meter_edit_screen.dart';
+import '../control_style.dart';
 
 /// Az órák nyilvántartása: adatlapok, referencia képek, azonosítás kipróbálása.
 class MeterListScreen extends StatelessWidget {
@@ -167,7 +168,7 @@ class _MeterTile extends StatelessWidget {
       '${meter.intDigits}+${meter.decDigits} számjegy',
     ].join(' • ');
 
-    return Card(
+    return StyledCard(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => Navigator.push(

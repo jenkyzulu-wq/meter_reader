@@ -22,6 +22,7 @@ import 'home_screen.dart' show dateTimeFmt, dateFmt;
 import 'meter_edit_screen.dart';
 import 'p1_read_screen.dart';
 import 'review_screen.dart';
+import '../control_style.dart';
 
 class MeterDetailScreen extends StatefulWidget {
   final int meterId;
@@ -372,7 +373,7 @@ class _StatTile extends StatelessWidget {
     final theme = Theme.of(context);
     return SizedBox(
       width: (MediaQuery.of(context).size.width - 32) / 2,
-      child: Card(
+      child: StyledCard(
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(

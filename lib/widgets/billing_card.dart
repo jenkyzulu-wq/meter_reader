@@ -8,6 +8,7 @@ import '../format.dart';
 import '../models.dart';
 import '../services/billing.dart';
 import 'chart_tooltip.dart';
+import '../control_style.dart';
 
 /// Az óra aktuális elszámolási időszakának állása: fogyasztás a fordulónap óta,
 /// egyenleg az átalányhoz képest, várható időszak végi állás és grafikon.
@@ -38,7 +39,7 @@ class _BillingCardState extends State<BillingCard> {
     final theme = Theme.of(context);
 
     if (m.billingDate == null) {
-      return Card(
+      return StyledCard(
         child: ListTile(
           leading: const Icon(Icons.event_repeat),
           title: const Text('Elszámolási időszak'),
@@ -51,7 +52,7 @@ class _BillingCardState extends State<BillingCard> {
 
     final b = BillingStats.compute(m, widget.confirmed, DateTime.now());
     if (b == null) {
-      return Card(
+      return StyledCard(
         child: ListTile(
           leading: const Icon(Icons.event_repeat),
           title: Text('Elszámolási időszak (${_d.format(m.billingDate!)}-tól)'),
@@ -65,7 +66,7 @@ class _BillingCardState extends State<BillingCard> {
     final scheme = theme.colorScheme;
     final hasMoney = b.hasPrice;
 
-    return Card(
+    return StyledCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

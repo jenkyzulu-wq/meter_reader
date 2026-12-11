@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app_state.dart';
 import '../build_info.dart';
 import '../services/update_service.dart';
+import '../control_style.dart';
 
 /// Névjegy: verzió, fordítási dátum, GitHub kapcsolat és frissítés keresése a GitHub kiadásokból.
 class AboutScreen extends StatefulWidget {
@@ -159,7 +160,7 @@ class _AboutScreenState extends State<AboutScreen> {
               ),
             ),
           if (info != null)
-            Card(
+            StyledCard(
               margin: const EdgeInsets.only(top: 12),
               color: newer ? scheme.primaryContainer : null,
               child: Padding(

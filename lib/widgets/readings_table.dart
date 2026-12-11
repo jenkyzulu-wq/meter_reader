@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../format.dart';
 import '../models.dart';
+import '../control_style.dart';
 
 final DateFormat _tsFmt = DateFormat('yyyy.MM.dd HH:mm');
 
@@ -77,7 +78,7 @@ class _ReadingsTableState extends State<ReadingsTable> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Card(
+        StyledCard(
           margin: EdgeInsets.zero,
           clipBehavior: Clip.antiAlias,
           child: SingleChildScrollView(

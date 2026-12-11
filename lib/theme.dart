@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'control_style.dart';
 import 'settings.dart';
 
 /// Választható színvilágok (a Material 3 színsémát ebből a színből generáljuk).
@@ -28,10 +29,82 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
     );
   }
 
-  final fieldRadius = BorderRadius.circular(16);
+  final cs = ControlStyle.parse(s.controlStyle);
+  final steam = cs == ControlStyle.steampunk;
+  if (steam) {
+    final dark = brightness == Brightness.dark;
+    scheme = scheme.copyWith(
+      primary: dark ? const Color(0xFFD9A441) : kCopper,
+      onPrimary: dark ? kLeather : Colors.white,
+      primaryContainer: dark ? const Color(0xFF5A3E14) : const Color(0xFFE6C98A),
+      onPrimaryContainer: dark ? kParchment : kLeather,
+      secondary: kBrass,
+      surface: dark ? const Color(0xFF241A11) : const Color(0xFFF4E9CC),
+      onSurface: dark ? kParchment : kLeather,
+      surfaceContainerLow: dark ? kLeather : kParchment,
+      surfaceContainer: dark ? const Color(0xFF4A3320) : const Color(0xFFE8D6A8),
+      surfaceContainerHigh: dark ? const Color(0xFF55391F) : const Color(0xFFE0CC9A),
+      surfaceContainerHighest: dark ? const Color(0xFF63442A) : const Color(0xFFD8C18C),
+      outline: kBrass,
+      outlineVariant: dark ? const Color(0xFF7A5A28) : const Color(0xFFB59A5E),
+    );
+  }
+  final fieldRadius = BorderRadius.circular(cs.fieldRadius);
+  final btnShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(cs.buttonRadius));
+  final fancy = cs == ControlStyle.raised || cs == ControlStyle.glossy || steam;
+  final outlinedFields = cs == ControlStyle.simple || cs == ControlStyle.retro || steam;
+  final fieldBorderColor = cs == ControlStyle.retro ? scheme.onSurface : scheme.outline;
+  OutlineInputBorder fb(Color c, double w) => OutlineInputBorder(
+      borderRadius: fieldRadius, borderSide: BorderSide(color: c, width: w));
+  // Gomb háttere a stílus szerint (színátmenet / fény / árnyék).
+  Widget Function(BuildContext, Set<WidgetState>, Widget?)? filledBg;
+  if (cs == ControlStyle.raised || cs == ControlStyle.glossy || cs == ControlStyle.inset || steam) {
+    filledBg = (context, states, child) {
+      if (states.contains(WidgetState.disabled)) return child ?? const SizedBox.shrink();
+      final p = scheme.primary;
+      final pressed = states.contains(WidgetState.pressed);
+      final List<Color> colors;
+      List<double>? stops;
+      switch (cs) {
+        case ControlStyle.glossy:
+          colors = [
+            Color.lerp(p, Colors.white, 0.55)!,
+            Color.lerp(p, Colors.white, 0.12)!,
+            p,
+            Color.lerp(p, Colors.black, 0.15)!,
+          ];
+          stops = const [0.0, 0.48, 0.5, 1.0];
+        case ControlStyle.steampunk:
+          colors = pressed
+              ? [const Color(0xFF8A5A1E), const Color(0xFFD9A441)]
+              : [const Color(0xFFE9C26A), kBrass, const Color(0xFF8A5A1E)];
+        case ControlStyle.inset:
+          colors = [Color.lerp(p, Colors.black, 0.3)!, p];
+          stops = const [0.0, 0.5];
+        default:
+          colors = pressed
+              ? [Color.lerp(p, Colors.black, 0.15)!, Color.lerp(p, Colors.white, 0.1)!]
+              : [Color.lerp(p, Colors.white, 0.25)!, Color.lerp(p, Colors.black, 0.18)!];
+      }
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(cs.buttonRadius),
+          gradient: LinearGradient(
+              begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors, stops: stops),
+          border: steam ? Border.all(color: kLeather, width: 2) : null,
+          boxShadow: (cs == ControlStyle.raised || steam) && !pressed
+              ? const [BoxShadow(color: Color(0x55000000), blurRadius: 6, offset: Offset(2, 4))]
+              : null,
+        ),
+        child: child,
+      );
+    };
+  }
   return ThemeData(
     useMaterial3: true,
+    extensions: [ControlStyleExt(cs)],
     colorScheme: scheme,
+    fontFamily: steam ? 'serif' : null,
     scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
       centerTitle: false,
@@ -50,15 +123,19 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
       margin: const EdgeInsets.symmetric(vertical: 5),
       color: scheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(cs.cardRadius),
         side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-      border: OutlineInputBorder(borderRadius: fieldRadius, borderSide: BorderSide.none),
-      enabledBorder: OutlineInputBorder(borderRadius: fieldRadius, borderSide: BorderSide.none),
+      border: outlinedFields ? fb(fieldBorderColor, 1.2) : OutlineInputBorder(borderRadius: fieldRadius, borderSide: BorderSide.none),
+      enabledBorder: outlinedFields
+          ? fb(fieldBorderColor, cs == ControlStyle.retro ? 2 : 1.2)
+          : cs == ControlStyle.inset
+              ? fb(scheme.outline.withValues(alpha: 0.6), 1.5)
+              : OutlineInputBorder(borderRadius: fieldRadius, borderSide: BorderSide.none),
       focusedBorder: OutlineInputBorder(
         borderRadius: fieldRadius,
         borderSide: BorderSide(color: scheme.primary, width: 2),
@@ -71,21 +148,29 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(64, 52),
-        shape: const StadiumBorder(),
+        shape: btnShape,
+        elevation: fancy ? 0 : null,
+        foregroundColor: steam ? kLeather : null,
+        backgroundBuilder: filledBg,
         textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(64, 48),
-        shape: const StadiumBorder(),
+        shape: btnShape,
+        side: cs == ControlStyle.retro
+            ? BorderSide(color: scheme.onSurface, width: 2.5)
+            : steam
+                ? const BorderSide(color: kBrass, width: 2.5)
+                : null,
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cs.cardRadius)),
     ),
     chipTheme: ChipThemeData(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cs.buttonRadius.clamp(2, 12).toDouble())),
       side: BorderSide(color: scheme.outlineVariant),
     ),
     snackBarTheme: SnackBarThemeData(
@@ -93,10 +178,10 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
     dialogTheme: DialogThemeData(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cs.cardRadius + 6)),
     ),
     listTileTheme: ListTileThemeData(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cs.fieldRadius)),
     ),
   );
 }

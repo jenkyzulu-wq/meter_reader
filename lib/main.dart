@@ -20,7 +20,7 @@ class MeterApp extends StatelessWidget {
     // Csak a megjelenés beállításainak változására építjük újra a MaterialApp-ot.
     context.select<AppState, String>((a) {
       final s = a.settings;
-      return '${s.themeMode}|${s.paletteIndex}|${s.amoled}';
+      return '${s.themeMode}|${s.paletteIndex}|${s.amoled}|${s.controlStyle}';
     });
     final s = context.read<AppState>().settings;
 

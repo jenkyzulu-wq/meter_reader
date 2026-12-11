@@ -124,7 +124,7 @@ class _CameraScreenState extends State<CameraScreen>
       );
       final c = CameraController(
         back,
-        ResolutionPreset.veryHigh,
+        _preset(context.read<AppState>().settings.camResolution),
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
@@ -329,6 +329,14 @@ class _CameraScreenState extends State<CameraScreen>
       if (mounted) Navigator.pop(context, CaptureResult(chosen.path, chosen.crop));
     }
   }
+
+  static ResolutionPreset _preset(String s) => switch (s) {
+        'medium' => ResolutionPreset.medium,
+        'high' => ResolutionPreset.high,
+        'veryHigh' => ResolutionPreset.veryHigh,
+        'max' => ResolutionPreset.max,
+        _ => ResolutionPreset.ultraHigh,
+      };
 
   Future<void> _setTorch(bool on) async {
     final c = _controller;

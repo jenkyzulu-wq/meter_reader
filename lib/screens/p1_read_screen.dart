@@ -11,6 +11,7 @@ import '../models.dart';
 import '../services/p1_service.dart';
 import '../widgets/lcd.dart';
 import '../widgets/reading_summary.dart';
+import '../control_style.dart';
 
 /// Kézi leolvasás a helyi hálózati P1 mérőről. A kijelző úgy néz ki és úgy viselkedik,
 /// mint egy valódi LCD-s villanyóra: a regiszterek (1.8.0, 1.8.1, 1.8.2, 2.8.0 ...) egymás
@@ -139,7 +140,7 @@ class _P1ReadScreenState extends State<P1ReadScreen> {
               child: Center(child: CircularProgressIndicator()),
             ),
           if (_error != null)
-            Card(
+            StyledCard(
               color: theme.colorScheme.errorContainer,
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -210,7 +211,7 @@ class _P1ReadScreenState extends State<P1ReadScreen> {
           ],
           const SizedBox(height: 20),
           if (data != null)
-            Card(
+            StyledCard(
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(

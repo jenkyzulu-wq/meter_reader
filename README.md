@@ -254,3 +254,11 @@ mindegyik a tavalyi azonos időszakkal (a mérések közötti értékeket lineá
 fűtési napfokkal (20/12: napi középhőmérséklet <= 12 °C esetén 20 - t) is igazítja az időjáráshoz. A hőmérsékletet az
 Open-Meteo ingyenes szolgáltatás adja (helységkeresés + napi középhőmérséklet), a letöltött napok az adatbázis
 `daily_temps` táblájában maradnak, így később offline is működik. A tavalyi időszakhoz tavalyi mérések kellenek.
+
+## Képméret
+
+Beállítások > Beolvasás: **Kamera felbontása** (alapból 4K; a korábbi 1080p kevés képpontot adott a számjegyeknek) és **Mentett kép mérete**.
+A számsor kivágása az eredeti felbontású képből történik (az OCR-nek legfeljebb 2400 képpont széles kivágás megy), az adatbázisba viszont
+csak a lekicsinyített számsor-kép kerül (alapból 1200 képpont). Az AI és az utólagos felismerés a mentett képet használja.
+
+- **Kezelőelemek kinézete**: a Beállításokban a színvilág mellett a kártyák, gombok és beviteli mezők stílusa is választható (Modern, Egyszerű, Domború, Süllyesztett, Csillogó, Retro, Steampunk).

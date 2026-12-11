@@ -9,6 +9,7 @@ import 'backup_screen.dart';
 import '../services/scan_feedback.dart';
 import '../settings.dart';
 import '../theme.dart';
+import '../control_style.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -221,6 +222,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
               app.saveSettings();
             },
           ),
+          const SizedBox(height: 8),
+          Text('Kezelőelemek kinézete', style: Theme.of(context).textTheme.bodyMedium),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final cs in ControlStyle.values)
+                ChoiceChip(
+                  avatar: Icon(cs.icon, size: 18),
+                  label: Text(cs.label),
+                  selected: s.controlStyle == cs.name,
+                  onSelected: (_) {
+                    s.controlStyle = cs.name;
+                    app.saveSettings();
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const _StylePreview(),
           const Divider(height: 32),
           Text('AI végpontok', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
@@ -273,6 +295,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const Divider(height: 32),
           Text('Beolvasás', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            value: s.camResolution,
+            decoration: const InputDecoration(labelText: 'Kamera felbontása'),
+            items: const [
+              DropdownMenuItem(value: 'medium', child: Text('Közepes (480p, nagyon gyors)')),
+              DropdownMenuItem(value: 'high', child: Text('Magas (720p)')),
+              DropdownMenuItem(value: 'veryHigh', child: Text('Nagyon magas (1080p)')),
+              DropdownMenuItem(value: 'ultraHigh', child: Text('Ultra (4K, ajánlott)')),
+              DropdownMenuItem(value: 'max', child: Text('Maximum (lassú)')),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() => s.camResolution = v);
+              app.saveSettings();
+            },
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 4, bottom: 8),
+            child: Text(
+                'Nagyobb felbontásnál a számjegyek több képpontból állnak, ez pontosabb felismerést ad, '
+                'de egy mintavétel tovább tart. A felismerés a kivágott számsort az eredeti felbontásban kapja. '
+                'A beállítás a kamera következő megnyitásakor lép életbe.'),
+          ),
+          DropdownButtonFormField<int>(
+            value: [600, 800, 1200, 1600, 2000].contains(s.storeMaxSide) ? s.storeMaxSide : 1200,
+            decoration: const InputDecoration(labelText: 'Mentett kép mérete'),
+            items: const [
+              DropdownMenuItem(value: 600, child: Text('Kicsi (600 képpont, legkisebb adatbázis)')),
+              DropdownMenuItem(value: 800, child: Text('800 képpont')),
+              DropdownMenuItem(value: 1200, child: Text('1200 képpont (ajánlott)')),
+              DropdownMenuItem(value: 1600, child: Text('1600 képpont')),
+              DropdownMenuItem(value: 2000, child: Text('Nagy (2000 képpont)')),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() => s.storeMaxSide = v);
+              app.saveSettings();
+            },
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 4, bottom: 8),
+            child: Text(
+                'Az adatbázisba csak a lekicsinyített számsor-kép kerül, a nagy felbontású csak a felismerésig él. '
+                'Az AI és az utólagos felismerés is ezt a mentett képet használja, ezért ne legyen túl kicsi.'),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Automatikus beolvasás a kamerával'),
@@ -540,6 +608,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 32),
         ],
+      ),
+    );
+  }
+}
+
+
+/// Élő előnézet a kiválasztott kezelőelem-stílusról.
+class _StylePreview extends StatelessWidget {
+  const _StylePreview();
+
+  @override
+  Widget build(BuildContext context) {
+    return StyledCard(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Előnézet', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 10),
+            const TextField(decoration: InputDecoration(labelText: 'Mérőállás')),
+            const SizedBox(height: 12),
+            Row(children: [
+              FilledButton(onPressed: () {}, child: const Text('Mentés')),
+              const SizedBox(width: 10),
+              OutlinedButton(onPressed: () {}, child: const Text('Mégse')),
+              const Spacer(),
+              Switch(value: true, onChanged: (_) {}),
+            ]),
+          ],
+        ),
       ),
     );
   }

@@ -13,6 +13,7 @@ import '../services/p1_service.dart';
 import 'equalizer.dart';
 import 'p1_detail_sheet.dart';
 import 'traffic_light.dart';
+import '../control_style.dart';
 
 /// Pillanatnyi teljesítmény a P1 mérőről: az összes és a három fázis külön (feszültséggel és
 /// árammal, ha a mérő adja). Amíg a képernyő látszik, ötmásodpercenként frissül.
@@ -94,7 +95,7 @@ class _P1LiveCardState extends State<P1LiveCard> {
     // a sáv teljes hossza a névleges fázisteljesítmény 120%-a, így a túllépés is látszik
     final scale = maxA * kNominalVoltage * 1.2;
 
-    return Card(
+    return StyledCard(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () {
