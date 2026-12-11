@@ -20,6 +20,7 @@ import 'meter_list_screen.dart';
 import 'review_screen.dart';
 import 'settings_screen.dart';
 import '../control_style.dart';
+import 'about_screen.dart';
 
 final DateFormat dateTimeFmt = DateFormat('yyyy.MM.dd HH:mm');
 final DateFormat dateFmt = DateFormat('yyyy.MM.dd');
@@ -33,7 +34,7 @@ class HomeScreen extends StatelessWidget {
       MaterialPageRoute(builder: (_) => const CameraScreen()),
     );
     if (res == null || !context.mounted) return;
-    await _process(context, res.path, res.crop);
+    await _process(context, res.path, res.crop, value: res.value, meterId: res.meterId);
   }
 
   Future<void> _fromGallery(BuildContext context) async {
@@ -42,7 +43,8 @@ class HomeScreen extends StatelessWidget {
     await _process(context, x.path, null);
   }
 
-  Future<void> _process(BuildContext context, String path, CropFraction? crop) async {
+  Future<void> _process(BuildContext context, String path, CropFraction? crop,
+      {double? value, int? meterId}) async {
     final app = context.read<AppState>();
     final nav = Navigator.of(context);
     showDialog<void>(
@@ -52,7 +54,7 @@ class HomeScreen extends StatelessWidget {
     );
     Reading r;
     try {
-      r = await app.addPhoto(path, crop: crop);
+      r = await app.addPhoto(path, crop: crop, agreedValue: value, agreedMeterId: meterId);
     } finally {
       nav.pop(); // töltésjelző
     }
@@ -95,6 +97,18 @@ class HomeScreen extends StatelessWidget {
             tooltip: 'Kép a galériából',
             icon: const Icon(Icons.photo_library_outlined),
             onPressed: () => _fromGallery(context),
+          ),
+          IconButton(
+            tooltip: app.updateTag == null
+                ? 'Névjegy és frissítés'
+                : 'Új verzió érhető el: ${app.updateTag}',
+            icon: Badge(
+              isLabelVisible: app.updateTag != null,
+              label: const Text('új'),
+              child: const Icon(Icons.info_outline),
+            ),
+            onPressed: () => Navigator.push(
+                context, MaterialPageRoute(builder: (_) => const AboutScreen())),
           ),
           IconButton(
             tooltip: 'Beállítások',

@@ -1,5 +1,13 @@
 # Valtozasok
 
+## v0.5.0 (2026-12-11)
+
+- Új: a villanyóra P1 kártyára koppintva részletező ablak nyílik: fázisonként teljesítmény (W), áramerősség (A) és feszültsé- Új élő leolvasás-logika: nincs "1/3" számláló; a beolvasás addig tart, amíg elég azonos olvasat nincs. Az utolsó számjegy ingadozását tűri (az előző olvasat +0,001 is egyezés; ha az utolsó számjegy kivételével elég olvasat azonos, azt fogadja el, az utolsó számjegy a leggyakoribb). Beállításban kikapcsolható.
+- Az élő olvasásban egyeztetett érték kerül a leolvasás képernyőre (nem olvassa újra a képet)
+- Kép- és OCR-hangolás képernyő (Beállítások > Felismerés): mintakép, kézi fényerő/kontraszt/gamma/küszöb/színcsatorna, előnézet, és automatikus keresés a beírt helyes értékre; a hangolt beállítást az élő olvasás használja, egyetlen képváltozattal gyorsabb is lehet
+- Beállítások csoportokba rendezve (Megjelenés, Kamera, Automatikus beolvasás, Felismerés, Visszajelzés, P1, AI, Adatok)
+- Névjegy ikon a kezdőlapon, új verzió esetén jelzéssel (indításkor csendes frissítés-keresés)
+
 ## v0.4.0 (2026-12-11)
 
 - Új: a kamera felbontása állítható (alapból 4K a korábbi 1080p helyett), a felismerés a kivágott számsort az eredeti felbontásban kapja. Az adatbázisba lekicsinyített kép kerül (állítható méret, alapból 1200 képpont).

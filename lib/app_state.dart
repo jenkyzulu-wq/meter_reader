@@ -12,7 +12,9 @@ import 'package:share_plus/share_plus.dart';
 
 import 'db.dart';
 import 'models.dart';
+import 'build_info.dart';
 import 'services/p1_service.dart';
+import 'services/update_service.dart';
 import 'services/ai_service.dart';
 import 'services/backup_service.dart';
 import 'services/digit_learning.dart';
@@ -36,6 +38,23 @@ class LiveSample {
 
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Settings settings = Settings.defaults();
+
+  /// Az újabb kiadás címkéje, ha van (a kezdőlapon jelzi a Névjegy ikon).
+  String? updateTag;
+
+  /// Csendes frissítés-keresés indításkor; hiba esetén nem csinál semmit.
+  Future<void> checkUpdateQuietly() async {
+    try {
+      final repo = UpdateService.normalizeRepo(
+          settings.githubRepo.isEmpty ? kGithubRepo : settings.githubRepo);
+      if (repo == null) return;
+      final info = await UpdateService.latest(repo).timeout(const Duration(seconds: 10));
+      if (UpdateService.isNewer(info.tag, kAppVersion)) {
+        updateTag = info.tag;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
   List<Meter> meters = [];
   List<Reading> readings = []; // taken_at szerint csökkenő
   List<MeterRef> refs = [];
@@ -324,7 +343,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// `crop`: a kameranézet keretének helyzete a képen. Ha meg van adva, a
   /// mérőállást csak a kivágott részből olvassuk, a teljes kép OCR szövegét
   /// pedig a gyári szám alapú azonosításra és javaslatra használjuk.
-  Future<Reading> addPhoto(String srcPath, {CropFraction? crop}) async {
+  Future<Reading> addPhoto(String srcPath,
+      {CropFraction? crop, double? agreedValue, int? agreedMeterId}) async {
     final tmp = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final fullFile = File(p.join(tmp.path, 'm_$stamp.jpg'));
@@ -354,14 +374,21 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         settings.matchThreshold,
         ocrText: fullText.text,
       );
-      final meter = meterById(match.meterId);
-      final local = cropFile != null
-          ? await LocalOcr.read(cropFile.path, meter, enhance: settings.enhanceOcr)
-          : LocalOcr.digitsFrom(fullText, meter);
-      final fixed = await _applyLearned(meter, local.value);
+      // az élő olvasásban már egyeztetett érték és óra az irányadó
+      final meter = meterById(agreedMeterId ?? match.meterId);
+      final useAgreed = agreedValue != null && meter != null;
+      final local = useAgreed
+          ? LocalOcrResult(agreedValue, 'live')
+          : cropFile != null
+              ? await LocalOcr.read(cropFile.path, meter,
+                  enhance: settings.enhanceOcr, tuning: settings.ocrTuning)
+              : LocalOcr.digitsFrom(fullText, meter);
+      final fixed =
+          useAgreed ? (value: local.value, fix: null as String?) : await _applyLearned(meter, local.value);
+      final switched = meter != null && meter.id != match.meterId;
 
       final r = Reading(
-        meterId: match.meterId,
+        meterId: meter?.id ?? match.meterId,
         hasImage: true,
         imageIsCrop: cropFile != null,
         imageBytes: stored,
@@ -372,8 +399,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         localFix: fixed.fix,
         aiStatus: (settings.autoProcess && settings.active != null) ? 'pending' : 'none',
         barcode: match.barcode,
-        matchMethod: match.method,
-        matchScore: match.method == null ? null : match.score,
+        matchMethod: switched ? 'live' : match.method,
+        matchScore: (switched || match.method == null) ? null : match.score,
         imgHash: match.hash,
       );
       r.id = await Db.instance.insertReading(r);
@@ -473,7 +500,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       meter = meterById(match.meterId);
     }
     if (meter == null) return LiveSample(null, null, '', sharpness: sharp, brightness: bright);
-    final local = await LocalOcr.read(cropFile.path, meter, enhance: settings.enhanceOcr);
+    final local = await LocalOcr.read(cropFile.path, meter,
+              enhance: settings.enhanceOcr, tuning: settings.ocrTuning);
     final fixed = await _applyLearned(meter, local.value);
     return LiveSample(meter.id, fixed.value, local.raw, sharpness: sharp, brightness: bright);
   }
@@ -487,7 +515,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       final img = await imageFile(r);
       if (img != null) {
         final local =
-            await LocalOcr.read(img.path, meter, enhance: settings.enhanceOcr && r.imageIsCrop);
+            await LocalOcr.read(img.path, meter,
+                enhance: settings.enhanceOcr && r.imageIsCrop, tuning: settings.ocrTuning);
         final fixed = await _applyLearned(meter, local.value);
         r.localValue = fixed.value;
         r.localRaw = local.raw;

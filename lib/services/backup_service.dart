@@ -168,8 +168,7 @@ class BackupService {
           'A mentést az alkalmazás újabb verziója készítette. Frissítsd az appot (Névjegy > Frissítés keresése), majd próbáld újra.');
     }
     List<Map<String, dynamic>> list(String k) {
-      final map = j! as Map<String, dynamic>;
-      final v = map[k];
+      final v = (j as Map<String, dynamic>)[k];
       if (v is! List) throw BackupException('Hiányzó vagy hibás szakasz: $k.');
       return [for (final e in v) if (e is Map<String, dynamic>) e];
     }

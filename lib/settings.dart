@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'services/ocr_tuning.dart';
+
 const String defaultSystemPrompt =
     'You are a precise utility meter reading assistant. '
     'You answer with a single JSON object and nothing else.';
@@ -102,6 +104,8 @@ class Settings {
   int p1IntervalSec; // a P1 pillanatnyi értékek frissítési ideje
   int liveIntervalMs; // szünet két élő mintavétel között
   bool enhanceOcr; // képjavított, többváltozatos offline felismerés
+  OcrTuning ocrTuning; // a képjavítás hangolt paraméterei
+  bool liveTolerant; // élő olvasás: az utolsó számjegy ingadozását eltűri
   bool showSummary; // statisztikai összefoglaló ablak sikeres mentés után
   int chartReadDays; // a mérőállás diagram időszaka
   int chartBarDays; // a fogyasztás diagram időszaka
@@ -150,6 +154,8 @@ class Settings {
     this.weatherLon,
     this.weatherPlace = '',
     this.enhanceOcr = true,
+    this.ocrTuning = const OcrTuning(),
+    this.liveTolerant = true,
     this.feedbackVibrate = true,
     this.feedbackBeep = true,
     this.themeMode = 'system',
@@ -210,6 +216,8 @@ class Settings {
         'weatherLon': weatherLon,
         'weatherPlace': weatherPlace,
         'enhanceOcr': enhanceOcr,
+        'ocrTuning': ocrTuning.toJson(),
+        'liveTolerant': liveTolerant,
         'feedbackVibrate': feedbackVibrate,
         'feedbackBeep': feedbackBeep,
         'themeMode': themeMode,
@@ -253,6 +261,8 @@ class Settings {
         p1IntervalSec: ((j['p1IntervalSec'] as num?)?.toInt() ?? 5).clamp(1, 60).toInt(),
         liveIntervalMs: ((j['liveIntervalMs'] as num?)?.toInt() ?? 300).clamp(0, 5000).toInt(),
         enhanceOcr: (j['enhanceOcr'] as bool?) ?? true,
+        ocrTuning: OcrTuning.fromJson(j['ocrTuning']),
+        liveTolerant: (j['liveTolerant'] as bool?) ?? true,
         showSummary: (j['showSummary'] as bool?) ?? true,
         chartReadDays: ((j['chartReadDays'] as num?)?.toInt() ?? 30).clamp(1, 36500).toInt(),
         chartBarDays: ((j['chartBarDays'] as num?)?.toInt() ?? 30).clamp(1, 36500).toInt(),

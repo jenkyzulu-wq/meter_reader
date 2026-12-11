@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -10,6 +12,7 @@ Future<void> main() async {
   final state = AppState();
   await state.init();
   runApp(ChangeNotifierProvider.value(value: state, child: const MeterApp()));
+  unawaited(state.checkUpdateQuietly());
 }
 
 class MeterApp extends StatelessWidget {

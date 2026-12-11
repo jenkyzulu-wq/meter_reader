@@ -262,3 +262,6 @@ A számsor kivágása az eredeti felbontású képből történik (az OCR-nek le
 csak a lekicsinyített számsor-kép kerül (alapból 1200 képpont). Az AI és az utólagos felismerés a mentett képet használja.
 
 - **Kezelőelemek kinézete**: a Beállításokban a színvilág mellett a kártyák, gombok és beviteli mezők stílusa is választható (Modern, Egyszerű, Domború, Süllyesztett, Csillogó, Retro, Steampunk).
+
+- **Élő leolvasás**: a beolvasás addig folytatódik, amíg elég azonos olvasat nincs; az utolsó számjegy ingadozását eltűri.
+- **Kép- és OCR-hangolás**: Beállítások > Felismerés > Kép- és OCR-hangolás (mintakép, kézi és automatikus beállítás).

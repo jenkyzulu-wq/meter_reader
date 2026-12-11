@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../services/consensus.dart';
 import '../services/image_prep.dart';
 import '../services/scan_feedback.dart';
 
@@ -15,15 +17,20 @@ import '../services/scan_feedback.dart';
 class CaptureResult {
   final String path;
   final CropFraction? crop;
-  const CaptureResult(this.path, this.crop);
+
+  /// Az élő olvasásban egyeztetett érték és óra (kézi fotónál null).
+  final double? value;
+  final int? meterId;
+  const CaptureResult(this.path, this.crop, {this.value, this.meterId});
 }
 
 /// Egy élő mintavétel szavazata: a beolvasott érték és a hozzá tartozó képkocka.
 class _Vote {
-  final String key;
+  final int meterId;
+  final int units;
   final String path;
   final CropFraction crop;
-  const _Vote(this.key, this.path, this.crop);
+  const _Vote(this.meterId, this.units, this.path, this.crop);
 }
 
 /// Saját kameranézet fektetett téglalap kerettel. A keret húzható és
@@ -310,23 +317,37 @@ class _CameraScreenState extends State<CameraScreen>
       return;
     }
 
-    final key = '${sample.meterId}:${sample.value!.toStringAsFixed(meter.decDigits)}';
-    _votes.add(_Vote(key, shot.path, crop));
-    final window = need + 2;
+    // más órára váltott a felismerés: a korábbi szavazatok érvénytelenek
+    if (_votes.isNotEmpty && _votes.last.meterId != meter.id) _clearVotes();
+    final scale = pow(10, meter.decDigits).toInt();
+    final units = (sample.value! * scale).round();
+    _votes.add(_Vote(meter.id!, units, shot.path, crop));
+    final window = max(need * 3, 8);
     while (_votes.length > window) {
       _deleteQuiet(_votes.removeAt(0).path);
     }
-    final same = _votes.where((v) => v.key == key).length;
-    setState(() => _liveText = '${meter.format(sample.value!)} ${meter.unit}   ($same/$need)');
+    final outcome = evaluateVotes(
+      [for (final v in _votes) v.units],
+      need: need,
+      decDigits: meter.decDigits,
+      tolerant: app.settings.liveTolerant,
+    );
+    setState(() => _liveText =
+        '${meter.format(sample.value!)} ${meter.unit}\nEllenőrzés… (${_votes.length} olvasat)');
 
-    if (same >= need) {
-      final chosen = _votes.lastWhere((v) => v.key == key);
+    if (outcome != null) {
+      final chosen = _votes[outcome.indices.last];
       _votes.remove(chosen); // ezt nem töröljük, ez lesz a fotó
       _done = true;
       unawaited(ScanFeedback.success(app.settings));
       _clearVotes();
       _saveFrame();
-      if (mounted) Navigator.pop(context, CaptureResult(chosen.path, chosen.crop));
+      if (mounted) {
+        Navigator.pop(
+            context,
+            CaptureResult(chosen.path, chosen.crop,
+                value: outcome.units / scale, meterId: chosen.meterId));
+      }
     }
   }
 

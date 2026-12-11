@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models.dart';
 import 'image_prep.dart';
+import 'ocr_tuning.dart';
 
 class OcrLine {
   final String text;
@@ -168,23 +169,26 @@ class LocalOcr {
   /// változatokat (kontrasztnyújtás, zöld / piros csatorna, invertált) is felismer,
   /// és a találatokat számjegyenként szavaztatja. A piros tizedes számjegyek így
   /// sokkal megbízhatóbban jönnek ki, mint egyetlen szürkeárnyalatos képről.
-  static Future<LocalOcrResult> read(String path, Meter? meter, {bool enhance = false}) async {
+  static Future<LocalOcrResult> read(String path, Meter? meter,
+      {bool enhance = false, OcrTuning tuning = const OcrTuning()}) async {
     if (!enhance || meter == null) return digitsFrom(await recognize(path), meter);
 
     final tmp = await getTemporaryDirectory();
     final stamp = DateTime.now().microsecondsSinceEpoch;
-    final paths = <String>[path];
+    final paths = <String>[if (tuning.useOriginal) path];
+    final temps = <String>[];
     try {
-      final variants = await ImagePrep.enhancedVariants(path);
+      final variants = await ImagePrep.enhancedVariants(path, tuning);
       for (var i = 0; i < variants.length; i++) {
         final f = File(p.join(tmp.path, 'ocr_var_${stamp}_$i.jpg'));
         await f.writeAsBytes(variants[i]);
         paths.add(f.path);
+        temps.add(f.path);
       }
       final texts = await recognizeMany(paths);
       return consensus([for (final t in texts) digitsFrom(t, meter)], meter);
     } finally {
-      for (final f in paths.skip(1)) {
+      for (final f in temps) {
         try {
           File(f).deleteSync();
         } catch (_) {}

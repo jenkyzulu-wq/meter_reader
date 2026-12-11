@@ -6,6 +6,7 @@ import '../services/ai_service.dart';
 import '../build_info.dart';
 import 'about_screen.dart';
 import 'backup_screen.dart';
+import 'ocr_tune_screen.dart';
 import '../services/scan_feedback.dart';
 import '../settings.dart';
 import '../theme.dart';
@@ -163,6 +164,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _group(IconData icon, String title, String subtitle, List<Widget> children,
+      {bool initiallyExpanded = false}) {
+    return StyledCard(
+      child: ExpansionTile(
+        initiallyExpanded: initiallyExpanded,
+        leading: Icon(icon),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(subtitle),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -178,8 +196,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text('Megjelenés', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 12),
+          _group(Icons.palette_outlined, 'Megjelenés', 'Téma, színek, kezelőelemek kinézete', [
           SegmentedButton<String>(
             segments: const [
               ButtonSegment(
@@ -243,9 +260,242 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 12),
           const _StylePreview(),
-          const Divider(height: 32),
-          Text('AI végpontok', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
+          ], initiallyExpanded: true),
+          _group(Icons.photo_camera_outlined, 'Kamera és mentett kép', 'Felbontás, mentett kép mérete', [
+          DropdownButtonFormField<String>(
+            value: s.camResolution,
+            decoration: const InputDecoration(labelText: 'Kamera felbontása'),
+            items: const [
+              DropdownMenuItem(value: 'medium', child: Text('Közepes (480p, nagyon gyors)')),
+              DropdownMenuItem(value: 'high', child: Text('Magas (720p)')),
+              DropdownMenuItem(value: 'veryHigh', child: Text('Nagyon magas (1080p)')),
+              DropdownMenuItem(value: 'ultraHigh', child: Text('Ultra (4K, ajánlott)')),
+              DropdownMenuItem(value: 'max', child: Text('Maximum (lassú)')),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() => s.camResolution = v);
+              app.saveSettings();
+            },
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 4, bottom: 8),
+            child: Text(
+                'Nagyobb felbontásnál a számjegyek több képpontból állnak, ez pontosabb felismerést ad, '
+                'de egy mintavétel tovább tart. A felismerés a kivágott számsort az eredeti felbontásban kapja. '
+                'A beállítás a kamera következő megnyitásakor lép életbe.'),
+          ),
+          DropdownButtonFormField<int>(
+            value: [600, 800, 1200, 1600, 2000].contains(s.storeMaxSide) ? s.storeMaxSide : 1200,
+            decoration: const InputDecoration(labelText: 'Mentett kép mérete'),
+            items: const [
+              DropdownMenuItem(value: 600, child: Text('Kicsi (600 képpont, legkisebb adatbázis)')),
+              DropdownMenuItem(value: 800, child: Text('800 képpont')),
+              DropdownMenuItem(value: 1200, child: Text('1200 képpont (ajánlott)')),
+              DropdownMenuItem(value: 1600, child: Text('1600 képpont')),
+              DropdownMenuItem(value: 2000, child: Text('Nagy (2000 képpont)')),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() => s.storeMaxSide = v);
+              app.saveSettings();
+            },
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 4, bottom: 8),
+            child: Text(
+                'Az adatbázisba csak a lekicsinyített számsor-kép kerül, a nagy felbontású csak a felismerésig él. '
+                'Az AI és az utólagos felismerés is ezt a mentett képet használja, ezért ne legyen túl kicsi.'),
+          ),
+          ]),
+          _group(Icons.sensors, 'Automatikus beolvasás', 'Egyező olvasatok, élesség, mintavétel', [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Automatikus beolvasás a kamerával'),
+            subtitle: const Text(
+                'A kamera nézet folyamatosan mintát vesz a keretből fotógomb nélkül; ha az '
+                'olvasatok közül elég sok megegyezik, a beolvasás kész. A fotógomb továbbra is '
+                'használható.'),
+            value: s.liveScan,
+            onChanged: (v) {
+              setState(() => s.liveScan = v);
+              app.saveSettings();
+            },
+          ),
+          Text('Egyező olvasatok száma: ${s.liveAgree}'),
+          Slider(
+            min: 2,
+            max: 6,
+            divisions: 4,
+            label: '${s.liveAgree}',
+            value: s.liveAgree.clamp(2, 6).toDouble(),
+            onChanged: (v) => setState(() => s.liveAgree = v.round()),
+            onChangeEnd: (_) => app.saveSettings(),
+          ),
+          const Text('Több egyezés megbízhatóbb, de tovább tart. Amíg nincs elég azonos olvasat, a beolvasás folytatódik.'),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Utolsó számjegy ingadozásának tűrése'),
+            subtitle: const Text(
+                'Gördülő utolsó számjegynél az olvasat +0,001 is egyezésnek számít, és ha az '
+                'utolsó számjegy kivételével elég olvasat azonos, azt elfogadja, az utolsó '
+                'számjegy a leggyakoribb lesz.'),
+            value: s.liveTolerant,
+            onChanged: (v) {
+              setState(() => s.liveTolerant = v);
+              app.saveSettings();
+            },
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Csak éles képet használjon'),
+            subtitle: const Text(
+                'Élő beolvasásnál az életlen mintát eldobja, és újra élességet állít, '
+                'így csak éles képből olvas.'),
+            value: s.sharpOnly,
+            onChanged: (v) {
+              setState(() => s.sharpOnly = v);
+              app.saveSettings();
+            },
+          ),
+          if (s.sharpOnly) ...[
+            Text('Élesség alsó határa: ${s.sharpMin}'),
+            Slider(
+              min: 0,
+              max: 1000,
+              divisions: 100,
+              label: '${s.sharpMin}',
+              value: s.sharpMin.clamp(0, 1000).toDouble(),
+              onChanged: (v) => setState(() => s.sharpMin = v.round()),
+              onChangeEnd: (_) => app.saveSettings(),
+            ),
+            const Text('Az életlen minták üzenetében látod a mért élességet; ha sok éles kép is '
+                'elutasításra kerül, csökkentsd a határt, ha életlenből is olvas, növeld.'),
+            const SizedBox(height: 8),
+          ],
+          Text('Szünet két mintavétel között: ${(s.liveIntervalMs / 1000).toStringAsFixed(1).replaceAll('.', ',')} mp'),
+          Slider(
+            min: 0,
+            max: 3000,
+            divisions: 30,
+            label: '${(s.liveIntervalMs / 1000).toStringAsFixed(1).replaceAll('.', ',')} mp',
+            value: s.liveIntervalMs.clamp(0, 3000).toDouble(),
+            onChanged: (v) => setState(() => s.liveIntervalMs = v.round()),
+            onChangeEnd: (_) => app.saveSettings(),
+          ),
+          const Text('Egy mintavétel maga is eltart egy darabig (kép készítése és felismerés), '
+              'ehhez jön ez a szünet. 0-nál a lehető leggyakoribb a mintavétel, de a telefon '
+              'jobban melegszik és gyorsabban fogy az akku.'),
+          const SizedBox(height: 8),
+          ]),
+          _group(Icons.document_scanner_outlined, 'Felismerés (offline)', 'Képjavítás, hangolás, tanulás', [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Képjavítás az offline felismeréshez'),
+            subtitle: const Text(
+                'Kontrasztosabb, színcsatornánként szűrt képváltozatokat is felismer, és '
+                'számjegyenként szavaztat. Segít a piros számjegyeknél, de mintavételenként '
+                'lassabb.'),
+            value: s.enhanceOcr,
+            onChanged: (v) {
+              setState(() => s.enhanceOcr = v);
+              app.saveSettings();
+            },
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.tune),
+            title: const Text('Kép- és OCR-hangolás'),
+            subtitle: Text(s.ocrTuning.isDefault
+                ? 'Mintakép, kézi és automatikus finomhangolás (most: alapértelmezett)'
+                : 'Mintakép, kézi és automatikus finomhangolás (most: egyedi)'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => const OcrTuneScreen())),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Tanulás a kézi javításokból'),
+            subtitle: const Text(
+                'Ha egy számjegyet rendszeresen ugyanarra javítasz (pl. a piros 6-ost 8-nak olvassa), '
+                'az app a következő felismerésnél magától kijavítja. Az adatok óránként külön tárolódnak.'),
+            value: s.learnDigits,
+            onChanged: (v) {
+              setState(() => s.learnDigits = v);
+              app.saveSettings();
+            },
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                await app.clearLearning();
+                messenger.showSnackBar(const SnackBar(content: Text('A tanult javítások törölve.')));
+              },
+              icon: const Icon(Icons.restart_alt),
+              label: const Text('Tanult javítások törlése'),
+            ),
+          ),
+          ]),
+          _group(Icons.vibration, 'Visszajelzés és összefoglaló', 'Rezgés, hang, mentés utáni ablak', [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Összefoglaló ablak mentés után'),
+            subtitle: const Text(
+                'Minden jóváhagyott mérés után megmutatja, mi változott az előző méréshez '
+                'képest, nőtt vagy csökkent-e a fogyasztás az utolsó napon, és hol tart az '
+                'elszámolási időszak.'),
+            value: s.showSummary,
+            onChanged: (v) {
+              setState(() => s.showSummary = v);
+              app.saveSettings();
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Rezgés sikeres beolvasáskor'),
+            value: s.feedbackVibrate,
+            onChanged: (v) {
+              setState(() => s.feedbackVibrate = v);
+              app.saveSettings();
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Hang (pityegés) sikeres beolvasáskor'),
+            subtitle: const Text('A média hangerővel szólal meg.'),
+            value: s.feedbackBeep,
+            onChanged: (v) {
+              setState(() => s.feedbackBeep = v);
+              app.saveSettings();
+            },
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Kipróbálás'),
+              onPressed: () => ScanFeedback.success(s),
+            ),
+          ),
+          ]),
+          _group(Icons.bolt_outlined, 'P1 mérő', 'Frissítési gyakoriság', [
+          Text('P1 mérő frissítése: ${s.p1IntervalSec} mp'),
+          Slider(
+            min: 1,
+            max: 60,
+            divisions: 59,
+            label: '${s.p1IntervalSec} mp',
+            value: s.p1IntervalSec.clamp(1, 60).toDouble(),
+            onChanged: (v) => setState(() => s.p1IntervalSec = v.round()),
+            onChangeEnd: (_) => app.saveSettings(),
+          ),
+          const Text('Ilyen gyakran kérdezi le a pillanatnyi fogyasztást az óra adatlapján és a '
+              'részletező ablakban. Koppintásra mindig azonnal frissül.'),
+          ]),
+          _group(Icons.smart_toy_outlined, 'AI és azonosítás', 'Végpontok, prompt, órafelismerés, finomhangolás', [
           const Text(
             'Bármilyen OpenAI-kompatibilis szerver használható (helyi Ollama, LM Studio, '
             'vLLM, vagy külső szolgáltató). A kiválasztott végpontot használja az app.',
@@ -293,210 +543,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onPressed: () => _editProfile(app, null),
             ),
           ),
-          const Divider(height: 32),
-          Text('Beolvasás', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            value: s.camResolution,
-            decoration: const InputDecoration(labelText: 'Kamera felbontása'),
-            items: const [
-              DropdownMenuItem(value: 'medium', child: Text('Közepes (480p, nagyon gyors)')),
-              DropdownMenuItem(value: 'high', child: Text('Magas (720p)')),
-              DropdownMenuItem(value: 'veryHigh', child: Text('Nagyon magas (1080p)')),
-              DropdownMenuItem(value: 'ultraHigh', child: Text('Ultra (4K, ajánlott)')),
-              DropdownMenuItem(value: 'max', child: Text('Maximum (lassú)')),
-            ],
-            onChanged: (v) {
-              if (v == null) return;
-              setState(() => s.camResolution = v);
-              app.saveSettings();
-            },
-          ),
-          const Padding(
-            padding: EdgeInsets.only(top: 4, bottom: 8),
-            child: Text(
-                'Nagyobb felbontásnál a számjegyek több képpontból állnak, ez pontosabb felismerést ad, '
-                'de egy mintavétel tovább tart. A felismerés a kivágott számsort az eredeti felbontásban kapja. '
-                'A beállítás a kamera következő megnyitásakor lép életbe.'),
-          ),
-          DropdownButtonFormField<int>(
-            value: [600, 800, 1200, 1600, 2000].contains(s.storeMaxSide) ? s.storeMaxSide : 1200,
-            decoration: const InputDecoration(labelText: 'Mentett kép mérete'),
-            items: const [
-              DropdownMenuItem(value: 600, child: Text('Kicsi (600 képpont, legkisebb adatbázis)')),
-              DropdownMenuItem(value: 800, child: Text('800 képpont')),
-              DropdownMenuItem(value: 1200, child: Text('1200 képpont (ajánlott)')),
-              DropdownMenuItem(value: 1600, child: Text('1600 képpont')),
-              DropdownMenuItem(value: 2000, child: Text('Nagy (2000 képpont)')),
-            ],
-            onChanged: (v) {
-              if (v == null) return;
-              setState(() => s.storeMaxSide = v);
-              app.saveSettings();
-            },
-          ),
-          const Padding(
-            padding: EdgeInsets.only(top: 4, bottom: 8),
-            child: Text(
-                'Az adatbázisba csak a lekicsinyített számsor-kép kerül, a nagy felbontású csak a felismerésig él. '
-                'Az AI és az utólagos felismerés is ezt a mentett képet használja, ezért ne legyen túl kicsi.'),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Automatikus beolvasás a kamerával'),
-            subtitle: const Text(
-                'A kamera nézet folyamatosan mintát vesz a keretből fotógomb nélkül; ha az '
-                'olvasatok közül elég sok megegyezik, a beolvasás kész. A fotógomb továbbra is '
-                'használható.'),
-            value: s.liveScan,
-            onChanged: (v) {
-              setState(() => s.liveScan = v);
-              app.saveSettings();
-            },
-          ),
-          Text('Egyező olvasatok száma: ${s.liveAgree}'),
-          Slider(
-            min: 2,
-            max: 6,
-            divisions: 4,
-            label: '${s.liveAgree}',
-            value: s.liveAgree.clamp(2, 6).toDouble(),
-            onChanged: (v) => setState(() => s.liveAgree = v.round()),
-            onChangeEnd: (_) => app.saveSettings(),
-          ),
-          const Text('Több egyezés megbízhatóbb, de tovább tart.'),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Csak éles képet használjon'),
-            subtitle: const Text(
-                'Élő beolvasásnál az életlen mintát eldobja, és újra élességet állít, '
-                'így csak éles képből olvas.'),
-            value: s.sharpOnly,
-            onChanged: (v) {
-              setState(() => s.sharpOnly = v);
-              app.saveSettings();
-            },
-          ),
-          if (s.sharpOnly) ...[
-            Text('Élesség alsó határa: ${s.sharpMin}'),
-            Slider(
-              min: 0,
-              max: 1000,
-              divisions: 100,
-              label: '${s.sharpMin}',
-              value: s.sharpMin.clamp(0, 1000).toDouble(),
-              onChanged: (v) => setState(() => s.sharpMin = v.round()),
-              onChangeEnd: (_) => app.saveSettings(),
-            ),
-            const Text('Az életlen minták üzenetében látod a mért élességet; ha sok éles kép is '
-                'elutasításra kerül, csökkentsd a határt, ha életlenből is olvas, növeld.'),
-            const SizedBox(height: 8),
-          ],
-          Text('Szünet két mintavétel között: ${(s.liveIntervalMs / 1000).toStringAsFixed(1).replaceAll('.', ',')} mp'),
-          Slider(
-            min: 0,
-            max: 3000,
-            divisions: 30,
-            label: '${(s.liveIntervalMs / 1000).toStringAsFixed(1).replaceAll('.', ',')} mp',
-            value: s.liveIntervalMs.clamp(0, 3000).toDouble(),
-            onChanged: (v) => setState(() => s.liveIntervalMs = v.round()),
-            onChangeEnd: (_) => app.saveSettings(),
-          ),
-          const Text('Egy mintavétel maga is eltart egy darabig (kép készítése és felismerés), '
-              'ehhez jön ez a szünet. 0-nál a lehető leggyakoribb a mintavétel, de a telefon '
-              'jobban melegszik és gyorsabban fogy az akku.'),
-          const SizedBox(height: 8),
-          Text('P1 mérő frissítése: ${s.p1IntervalSec} mp'),
-          Slider(
-            min: 1,
-            max: 60,
-            divisions: 59,
-            label: '${s.p1IntervalSec} mp',
-            value: s.p1IntervalSec.clamp(1, 60).toDouble(),
-            onChanged: (v) => setState(() => s.p1IntervalSec = v.round()),
-            onChangeEnd: (_) => app.saveSettings(),
-          ),
-          const Text('Ilyen gyakran kérdezi le a pillanatnyi fogyasztást az óra adatlapján és a '
-              'részletező ablakban. Koppintásra mindig azonnal frissül.'),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Tanulás a kézi javításokból'),
-            subtitle: const Text(
-                'Ha egy számjegyet rendszeresen ugyanarra javítasz (pl. a piros 6-ost 8-nak olvassa), '
-                'az app a következő felismerésnél magától kijavítja. Az adatok óránként külön tárolódnak.'),
-            value: s.learnDigits,
-            onChanged: (v) {
-              setState(() => s.learnDigits = v);
-              app.saveSettings();
-            },
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                await app.clearLearning();
-                messenger.showSnackBar(const SnackBar(content: Text('A tanult javítások törölve.')));
-              },
-              icon: const Icon(Icons.restart_alt),
-              label: const Text('Tanult javítások törlése'),
-            ),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Képjavítás az offline felismeréshez'),
-            subtitle: const Text(
-                'Kontrasztosabb, színcsatornánként szűrt képváltozatokat is felismer, és '
-                'számjegyenként szavaztat. Segít a piros számjegyeknél, de mintavételenként '
-                'lassabb.'),
-            value: s.enhanceOcr,
-            onChanged: (v) {
-              setState(() => s.enhanceOcr = v);
-              app.saveSettings();
-            },
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Összefoglaló ablak mentés után'),
-            subtitle: const Text(
-                'Minden jóváhagyott mérés után megmutatja, mi változott az előző méréshez '
-                'képest, nőtt vagy csökkent-e a fogyasztás az utolsó napon, és hol tart az '
-                'elszámolási időszak.'),
-            value: s.showSummary,
-            onChanged: (v) {
-              setState(() => s.showSummary = v);
-              app.saveSettings();
-            },
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Rezgés sikeres beolvasáskor'),
-            value: s.feedbackVibrate,
-            onChanged: (v) {
-              setState(() => s.feedbackVibrate = v);
-              app.saveSettings();
-            },
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Hang (pityegés) sikeres beolvasáskor'),
-            subtitle: const Text('A média hangerővel szólal meg.'),
-            value: s.feedbackBeep,
-            onChanged: (v) {
-              setState(() => s.feedbackBeep = v);
-              app.saveSettings();
-            },
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              icon: const Icon(Icons.play_arrow),
-              label: const Text('Kipróbálás'),
-              onPressed: () => ScanFeedback.success(s),
-            ),
-          ),
-          const Divider(height: 32),
+          const Divider(height: 24),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Automatikus AI ellenőrzés'),
@@ -531,9 +578,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'hasonlóságát hasonlítja a korábbi jóváhagyott fotókhoz; ha bizonytalan, '
             'megkérdezi.',
           ),
-          const Divider(height: 32),
-          Text('Prompt', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
+          const Divider(height: 24),
           const Text(
             'Helyettesítők: {{meter_name}}, {{meter_type}}, {{unit}}, {{int_digits}}, '
             '{{dec_digits}}, {{last_value}}, {{register}}. A válasznak JSON-nak kell lennie '
@@ -573,9 +618,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: const Text('Alapértelmezett prompt visszaállítása'),
             ),
           ),
-          const Divider(height: 32),
-          Text('Finomhangolás', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
+          const Divider(height: 24),
           const Text(
             'A jóváhagyott mérésekből (fotó + végleges érték) betanító adathalmazt '
             'exportálhatsz JSONL formátumban, amivel egy látó modell finomhangolható. '
@@ -587,7 +630,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: const Text('Adathalmaz exportálása'),
             onPressed: () => app.exportDataset(),
           ),
-          const Divider(height: 32),
+          ]),
+          _group(Icons.storage_outlined, 'Adatok és névjegy', 'Mentés, visszaállítás, frissítés', [
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.backup_outlined),
@@ -606,6 +650,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: () => Navigator.of(context)
                 .push(MaterialPageRoute<void>(builder: (_) => const AboutScreen())),
           ),
+          ]),
           const SizedBox(height: 32),
         ],
       ),

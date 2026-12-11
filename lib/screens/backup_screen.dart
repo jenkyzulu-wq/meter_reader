@@ -56,8 +56,8 @@ class _BackupScreenState extends State<BackupScreen> {
 
   Future<void> _restore() async {
     final app = context.read<AppState>();
-    final result = await FilePicker.pickFiles(type: FileType.any);
-    final path = result?.first.path;
+    final picked = await FilePicker.pickFiles(type: FileType.any);
+    final path = picked?.single.path;
     if (path == null || !mounted) return;
     setState(() {
       _busy = true;
