@@ -17,6 +17,7 @@ import '../models.dart';
 import '../services/image_prep.dart';
 import '../services/local_ocr.dart';
 import '../services/ocr_autotune.dart';
+import '../widgets/autotune_dialog.dart';
 import '../services/ocr_tuning.dart';
 import '../services/pipeline.dart';
 import '../services/tesseract_service.dart';
@@ -49,8 +50,6 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
   final _whitelist = TextEditingController();
 
   bool _busy = false;
-  bool _cancel = false;
-  String _progress = '';
   String? _result;
   bool? _ok;
   String? _info;
@@ -76,7 +75,6 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
 
   @override
   void dispose() {
-    _cancel = true;
     _debounce?.cancel();
     _target.dispose();
     _whitelist.dispose();
@@ -237,35 +235,33 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
       setState(() => _info = 'Írd be a helyes mérőállást az automatikus kereséshez.');
       return;
     }
+    final session = AutoTuneSession(sample: s, meter: m, target: target, start: _t);
     setState(() {
       _busy = true;
-      _cancel = false;
-      _progress = 'Indul…';
       _info = null;
       _result = null;
       _ok = null;
     });
-    try {
-      final res = await OcrAutoTune.run(
-        sample: s,
-        meter: m,
-        target: target,
-        start: _t,
-        cancelled: () => _cancel || !mounted,
-        onProgress: (n, msg) {
-          if (mounted) setState(() => _progress = '$n. próba · $msg');
-        },
-      );
-      if (!mounted) return;
-      setState(() {
-        _t = res.best.copyWith(name: _t.name);
-        _log = res.log;
-        _info = '${res.summary} A részletes napló megosztható.';
-      });
-      _schedulePreview();
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    unawaited(session.startRun());
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AutoTuneDialog(session: session),
+    );
+    // bezáráskor a legjobb eddigi beállítás kerül be
+    session.stop();
+    await session.done;
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _t = session.best.copyWith(name: _t.name);
+      _whitelist.text = _t.whitelist;
+      _log = session.buildLog();
+      _info = 'A legjobb beállítás betöltve: ${(session.bestScore * 100).round()}% '
+          '(${session.bestEngine.isEmpty ? '–' : session.bestEngine}), ${session.trials} próba. '
+          'Az Alkalmaz gombbal mented, a Megosztás elküldi a naplót.';
+    });
+    _schedulePreview();
   }
 
   // --------------------------------------------------------------- sablon
@@ -454,14 +450,7 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
                 ),
               ),
             ]),
-            if (_busy) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-              Row(children: [
-                Expanded(child: Text(_progress, style: theme.textTheme.bodySmall)),
-                TextButton(onPressed: () => setState(() => _cancel = true), child: const Text('Megszakítás')),
-              ]),
-            ],
+            if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
             if (_result != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

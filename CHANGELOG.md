@@ -1,5 +1,11 @@
 # Valtozasok
 
+## v0.7.0 (2026-12-12)
+
+- Automatikus hangolás újraírva: élő naplóablak (melyik motorral mit próbál, mit olvasott, hány %), a legjobb eddigi pontosság kijelzése, leállítás után / bezáráskor a legjobb beállítás betöltődik
+- Minden próba mindkét offline motorral (ML Kit, Tesseract) fut; kezdéskor az összes lépés bent van, paraméterenként vonalkeresés (a legjobb tartomány közepe, utána befagyasztva), 100% alatt kisebb lépésekkel finomítás, 100%-nál a paraméterek 100%-os tartományának közepére állás
+- Optimalizálás gomb: a legkisebb hatású lépésektől kezdve kivesz minden lépést, amely nélkül nem romlik az eredmény; a napló tartalmazza az egyes paraméterek hatását
+
 ## v0.6.1 (2026-12-12)
 
 - Kép- és OCR-hangolás újratervezve: lépésenként összeállítható képfeldolgozási lánc (szürke/piros/zöld/kék csatorna, kontrasztnyújtás, kontraszt, fényerő, gamma, inverz, küszöb, Otsu, simítás, átméretezés, keret) átrendezhető lépésekkel; az előnézet a csúszkákkal együtt azonnal frissül

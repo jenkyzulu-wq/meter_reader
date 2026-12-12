@@ -12,22 +12,179 @@ import 'ocr_tuning.dart';
 import 'pipeline.dart';
 import 'tesseract_service.dart';
 
-class AutoTuneResult {
-  final OcrTuning best;
-  final double score;
-  final bool exact;
-  final String summary;
+const double _eps = 1e-9;
 
-  /// A teljes, részletes napló (JSON-ba írható).
-  final Map<String, dynamic> log;
-  const AutoTuneResult(this.best, this.score, this.exact, this.summary, this.log);
+/// Egy lefuttatott próba az élő naplóhoz.
+class TuneLine {
+  final int n;
+  final String region;
+  final String phase;
+  final String change;
+  final String mlText;
+  final double mlScore;
+  final String? tessText;
+  final double? tessScore;
+  final String? tessError;
+  final int ms;
+  final bool newBest;
+  const TuneLine(this.n, this.region, this.phase, this.change, this.mlText, this.mlScore, this.tessText,
+      this.tessScore, this.tessError, this.ms, this.newBest);
+
+  Map<String, dynamic> toJson() => {
+        'n': n,
+        'region': region,
+        'phase': phase,
+        'change': change,
+        'mlkit': {'digits': mlText, 'score': double.parse(mlScore.toStringAsFixed(3))},
+        if (tessScore != null)
+          'tesseract': {
+            'digits': tessText,
+            'score': double.parse(tessScore!.toStringAsFixed(3)),
+            if (tessError != null) 'error': tessError,
+          },
+        'ms': ms,
+        'newBest': newBest,
+      };
 }
 
-/// Automatikus hangolás: a mintaképet többféle lánccal feldolgozza, felismerteti, és
-/// az eredményt a beírt helyes értékkel veti össze számjegyenként. A legjobb kiinduló
-/// láncot kis lépésekkel (kontraszt, fényerő, gamma, küszöb, méret, keret, inverz...)
-/// finomítja, amíg javul. Minden próbát naplóz.
-class OcrAutoTune {
+class _Num {
+  final double min, max, coarse, fine, init;
+
+  /// Ennél az értéknél a lépés kikapcsolt (nem csinál semmit); null = nincs ilyen érték.
+  final double? offValue;
+
+  /// Igaz: a kiinduló érték eleve "semmit nem csináló" (kontraszt 1.0 stb.).
+  final bool identity;
+  const _Num(this.min, this.max, this.coarse, this.fine, this.init, {this.offValue, this.identity = false});
+}
+
+const _nums = <String, _Num>{
+  'scale': _Num(32, 160, 16, 4, 80),
+  'pad': _Num(0, 48, 8, 2, 24, offValue: 0),
+  'blur': _Num(0, 3, 1, 1, 1, offValue: 0),
+  'stretch': _Num(0, 10, 2, 1, 2, offValue: 0),
+  'contrast': _Num(0.5, 3.0, 0.25, 0.05, 1.0, identity: true),
+  'brightness': _Num(-60, 60, 20, 5, 0, identity: true),
+  'gamma': _Num(0.5, 2.0, 0.25, 0.05, 1.0, identity: true),
+  'threshold': _Num(20, 235, 30, 5, 128),
+};
+
+const _numOrder = ['scale', 'pad', 'blur', 'stretch', 'contrast', 'brightness', 'gamma', 'threshold'];
+const _psms = [7, 8, 13, 6];
+const _whitelists = ['0123456789.,', '0123456789', ''];
+
+/// Egy tartomány (teljes / egész / tizedes) beállításai a kereséshez.
+class _Cfg {
+  final Map<String, double> v;
+  final Set<String> off;
+  String channel;
+  bool invert;
+  int binMode; // 0 ki, 1 Otsu, 2 fix küszöb
+  String tessLang;
+  int psm;
+  int wl; // fehérlista indexe
+
+  /// A legutóbbi kiértékelés pontszámai ehhez a beállításhoz.
+  double score = -1, ml = 0, tess = 0;
+
+  _Cfg(this.v, this.off, this.channel, this.invert, this.binMode, this.tessLang, this.psm, this.wl);
+
+  factory _Cfg.initial(String lang, int psm) => _Cfg(
+        {for (final e in _nums.entries) e.key: e.value.init},
+        <String>{},
+        'lum',
+        false,
+        0,
+        lang,
+        psm,
+        0,
+      );
+
+  _Cfg copy() {
+    final c = _Cfg({...v}, {...off}, channel, invert, binMode, tessLang, psm, wl);
+    c.score = score;
+    c.ml = ml;
+    c.tess = tess;
+    return c;
+  }
+
+  List<OcrStep> steps() {
+    bool on(String id) => !off.contains(id);
+    return [
+      OcrStep('gray', s: channel),
+      if (on('blur') && v['blur']! >= 1) OcrStep('blur', a: v['blur']!),
+      if (on('stretch') && v['stretch']! > 0) OcrStep('stretch', a: v['stretch']!),
+      if (on('contrast')) OcrStep('contrast', a: v['contrast']!),
+      if (on('brightness')) OcrStep('brightness', a: v['brightness']!),
+      if (on('gamma')) OcrStep('gamma', a: v['gamma']!),
+      if (invert) const OcrStep('invert'),
+      if (binMode == 1) const OcrStep('otsu'),
+      if (binMode == 2 && on('threshold')) OcrStep('threshold', a: v['threshold']!),
+      if (on('scale')) OcrStep('scale', a: v['scale']!),
+      if (on('pad') && v['pad']! > 0) OcrStep('pad', a: v['pad']!, s: 'auto'),
+    ];
+  }
+
+  int get stepCount => steps().length;
+
+  String get whitelist => _whitelists[wl];
+}
+
+/// Az automatikus hangolás menete. Élő naplót vezet, bármikor leállítható, és a leállításig
+/// talált legjobb beállítást adja vissza ([best]).
+///
+/// Módszer: minden beállítást mindkét offline motorral (ML Kit, Tesseract) kiértékel, a
+/// pontosság a kettő jobbika. Kezdéskor a lehető legtöbb lépés bent van. Paraméterenként
+/// vonalkeresés: ha az érték növelésével romlik az eredmény, a legjobb tartomány közepét
+/// keresi meg, és a paramétert befagyasztja. Ha még nem 100%, a lépésköz csökkentésével
+/// finomít. 100%-nál a paraméterek 100%-os tartományának közepére áll be. Az
+/// [optimize] lépésenként elhagyja azokat a lépéseket, amelyek nélkül nem romlik az eredmény.
+class AutoTuneSession extends ChangeNotifier {
+  final Uint8List sample;
+  final Meter meter;
+  final double target;
+  final OcrTuning start;
+
+  AutoTuneSession({required this.sample, required this.meter, required this.target, required this.start}) {
+    best = start;
+    _want = targetDigits(meter, target);
+  }
+
+  late final ({String all, String ip, String dp}) _want;
+
+  final List<TuneLine> lines = [];
+  final List<String> notes = [];
+  final Map<String, Map<String, Map<String, dynamic>>> impacts = {};
+  late OcrTuning best;
+  String phase = 'Indul…';
+  String region = '';
+  int trials = 0;
+  double bestScore = 0;
+  String bestEngine = '';
+  bool running = false;
+  bool finished = false;
+  bool _stop = false;
+  Future<void>? _task;
+  Future<void> get done => _task ?? Future.value();
+
+  final Map<String, _Cfg> _regionBest = {};
+  final _temps = <String>[];
+  bool _hasTess = false;
+  String _baseLang = 'eng';
+  List<String> _langs = [];
+  Map<String, bool> _langAvail = {};
+  double _split = 0.7;
+  Map<String, dynamic> _splitLog = {};
+  bool _canSplit = false;
+  int _lastImproveTrial = 0;
+
+  void stop() => _stop = true;
+
+  Future<void> startRun() => _task = _run();
+  Future<void> startOptimize() => _task = _optimize();
+
+  // --------------------------------------------------------------- segédek
+
   static int _lev(String a, String b) {
     if (a == b) return 0;
     if (a.isEmpty) return b.length;
@@ -48,11 +205,9 @@ class OcrAutoTune {
   /// 1 = pontosan a várt számjegysor, 0 = semmi sem egyezik.
   static double score(String got, String want) {
     if (want.isEmpty) return 0;
-    final m = max(got.length, want.length);
-    return 1 - _lev(got, want) / m;
+    return 1 - _lev(got, want) / max(got.length, want.length);
   }
 
-  /// A beírt érték számjegyei az óra számjegyszámával (pl. 12345,678 -> 12345678).
   static ({String all, String ip, String dp}) targetDigits(Meter m, double v) {
     final s = v.toStringAsFixed(m.decDigits);
     final parts = s.split('.');
@@ -61,268 +216,496 @@ class OcrAutoTune {
     return (all: ip + dp, ip: ip, dp: dp);
   }
 
-  static String _key(List<OcrStep> s) => s.map((e) => '${e.type}:${e.a.toStringAsFixed(2)}:${e.s}').join('|');
+  static double _snap(double x, double step) => (x / step).round() * step;
 
-  static List<List<OcrStep>> _seeds() {
-    final out = <List<OcrStep>>[];
-    for (final ch in ['lum', 'red', 'green']) {
-      for (final inv in [false, true]) {
-        out.add([
-          OcrStep('gray', s: ch),
-          OcrStep.fresh('stretch'),
-          if (inv) OcrStep.fresh('invert'),
-          OcrStep.fresh('scale'),
-          OcrStep.fresh('pad'),
-        ]);
-      }
-    }
-    return out;
-  }
+  static String _fmt(double x) => x == x.roundToDouble() ? x.toStringAsFixed(0) : x.toStringAsFixed(2);
 
-  static double _clampStep(String type, double v) {
-    final m = OcrStep.meta[type]!;
-    return v.clamp(m.min ?? v, m.max ?? v).toDouble();
-  }
-
-  static List<List<OcrStep>> _neighbors(List<OcrStep> cur) {
-    final out = <List<OcrStep>>[];
-    const delta = {
-      'stretch': 1.0,
-      'contrast': 0.2,
-      'brightness': 15.0,
-      'gamma': 0.15,
-      'threshold': 20.0,
-      'blur': 1.0,
-      'scale': 16.0,
-      'pad': 8.0,
-    };
-    for (var i = 0; i < cur.length; i++) {
-      final s = cur[i];
-      final d = delta[s.type];
-      if (d != null) {
-        for (final sign in [1, -1]) {
-          final nv = _clampStep(s.type, s.a + sign * d);
-          if (nv == s.a) continue;
-          final n = [...cur];
-          n[i] = s.copyWith(a: nv);
-          out.add(n);
-        }
-      }
-      if (s.type == 'gray') {
-        for (final ch in ['lum', 'red', 'green', 'blue']) {
-          if (ch == s.s) continue;
-          final n = [...cur];
-          n[i] = s.copyWith(s: ch);
-          out.add(n);
-        }
-      }
-    }
-    int at(String type) => cur.indexWhere((e) => e.type == type);
-    int beforeScale() {
-      final i = at('scale');
-      return i < 0 ? cur.length : i;
-    }
-
-    // be / ki kapcsolható lépések
-    void toggle(String type, OcrStep Function() make, int Function() pos) {
-      final i = at(type);
-      final n = [...cur];
-      if (i >= 0) {
-        n.removeAt(i);
-      } else {
-        n.insert(pos(), make());
-      }
-      out.add(n);
-    }
-
-    toggle('invert', () => OcrStep.fresh('invert'), beforeScale);
-    toggle('contrast', () => OcrStep.fresh('contrast'), beforeScale);
-    toggle('otsu', () => const OcrStep('otsu'), beforeScale);
-    toggle('gamma', () => const OcrStep('gamma', a: 1.4), beforeScale);
-    toggle('blur', () => OcrStep.fresh('blur'), () => max(1, at('gray') + 1));
-    return out;
-  }
-
-  static Future<AutoTuneResult> run({
-    required Uint8List sample,
-    required Meter meter,
-    required double target,
-    required OcrTuning start,
-    required bool Function() cancelled,
-    required void Function(int trials, String message) onProgress,
-    int maxPerRegionEngine = 22,
-  }) async {
-    final want = targetDigits(meter, target);
-    final trials = <Map<String, dynamic>>[];
-    final temps = <String>[];
-    final notes = <String>[];
-    var n = 0;
-
-    final hasTess = await TesseractService.hasLang(start.tessLang);
-    final langs = <String, bool>{for (final l in TesseractService.langs) l.id: await TesseractService.hasLang(l.id)};
-    if (!hasTess) notes.add('A(z) ${start.tessLang} Tesseract nyelvi adat nincs az appban, a Tesseract nem próbálható.');
-
-    // a fekete / piros határ
-    final sr = await compute(detectSplitSync, SplitArgs(sample, meter.intDigits, meter.decDigits));
-    final splitLog = {
-      'frac': sr.frac,
-      'source': sr.source,
-      'strength': sr.strength,
-      'startMode': start.splitMode,
-    };
-    var f = start.splitMode == 'manual' ? start.splitFrac : sr.frac;
-    final canSplit = meter.decDigits > 0 && meter.intDigits > 0;
-
-    Future<({double score, String digits})> eval(
-        String stage, String region, List<OcrStep> steps, String engine) async {
-      n++;
-      final (x0, x1, w) = switch (region) {
-        'int' => (0.0, f, want.ip),
-        'dec' => (f, 1.0, want.dp),
-        _ => (0.0, 1.0, want.all),
+  String _want_(String r) => switch (r) {
+        'int' => _want.ip,
+        'dec' => _want.dp,
+        _ => _want.all,
       };
-      final sw = Stopwatch()..start();
-      final png = await compute(runPipelineSync, PipeArgs(sample, steps, x0: x0, x1: x1));
-      final prepMs = sw.elapsedMilliseconds;
-      var digits = '';
-      var raw = '';
-      String? err;
-      var ocrMs = 0;
-      if (png.isEmpty) {
-        err = 'a kép feldolgozása nem sikerült';
+
+  // ----------------------------------------------------------- kiértékelés
+
+  Future<({double s, double ml, double tess})> _eval(String reg, _Cfg cfg, String change) async {
+    trials++;
+    region = reg;
+    final sw = Stopwatch()..start();
+    final want = _want_(reg);
+    final (x0, x1) = switch (reg) {
+      'int' => (0.0, _split),
+      'dec' => (_split, 1.0),
+      _ => (0.0, 1.0),
+    };
+    final steps = cfg.steps();
+    final png = await compute(runPipelineSync, PipeArgs(sample, steps, x0: x0, x1: x1));
+    var mlDigits = '';
+    String? tessDigits;
+    String? tessErr;
+    if (png.isNotEmpty) {
+      final tmp = await getTemporaryDirectory();
+      final file = File(p.join(tmp.path, 'tune_${DateTime.now().microsecondsSinceEpoch}.png'));
+      await file.writeAsBytes(png);
+      _temps.add(file.path);
+      final t = start.copyWith(
+          engine: _hasTess ? 'both' : 'mlkit', tessLang: cfg.tessLang, psm: cfg.psm, whitelist: cfg.whitelist);
+      final runs = await LocalOcr.ocrPath(file.path, t);
+      for (final r in runs) {
+        if (r.engine == 'mlkit') mlDigits = LocalOcr.digitsOnly(r.text);
+        if (r.engine == 'tesseract') {
+          tessDigits = LocalOcr.digitsOnly(r.text);
+          tessErr = r.error;
+        }
+      }
+      try {
+        File(file.path).deleteSync();
+        _temps.remove(file.path);
+      } catch (_) {}
+    }
+    final ml = score(mlDigits, want);
+    final ts = tessDigits == null ? null : score(tessDigits, want);
+    final s = max(ml, ts ?? 0);
+    cfg
+      ..score = s
+      ..ml = ml
+      ..tess = ts ?? 0;
+
+    // legjobb-e eddig ebben a tartományban? (döntetlennél a kevesebb lépés)
+    final rb = _regionBest[reg];
+    var isBest = false;
+    if (rb == null || s > rb.score + _eps || ((s - rb.score).abs() <= _eps && cfg.stepCount < rb.stepCount)) {
+      _regionBest[reg] = cfg.copy();
+      isBest = true;
+      _lastImproveTrial = trials;
+      _refreshBest();
+    }
+    lines.add(TuneLine(trials, reg, phase, change, mlDigits, ml, tessDigits, ts, tessErr, sw.elapsedMilliseconds, isBest));
+    notifyListeners();
+    return (s: s, ml: ml, tess: ts ?? 0);
+  }
+
+  OcrTuning _build(_Cfg? all, _Cfg? ip, _Cfg? dp) {
+    if (ip != null && dp != null) {
+      final total = max(1, _want.all.length);
+      final ml = (ip.ml * _want.ip.length + dp.ml * _want.dp.length) / total;
+      final ts = (ip.tess * _want.ip.length + dp.tess * _want.dp.length) / total;
+      return start.copyWith(
+        engine: _hasTess && ts > ml + _eps ? 'tesseract' : 'mlkit',
+        steps: ip.steps(),
+        decSteps: dp.steps(),
+        splitMode: start.splitMode == 'manual' ? 'manual' : 'auto',
+        splitFrac: _split,
+        tessLang: ts > ml + _eps ? ip.tessLang : start.tessLang,
+        psm: ip.psm,
+        whitelist: ip.whitelist,
+        useOriginal: false,
+      );
+    }
+    final c = all!;
+    return start.copyWith(
+      engine: _hasTess && c.tess > c.ml + _eps ? 'tesseract' : 'mlkit',
+      steps: c.steps(),
+      decSteps: const [],
+      splitMode: 'off',
+      tessLang: c.tessLang,
+      psm: c.psm,
+      whitelist: c.whitelist,
+      useOriginal: false,
+    );
+  }
+
+  ({double score, double ml, double tess})? _splitScore() {
+    final ip = _regionBest['int'], dp = _regionBest['dec'];
+    if (ip == null || dp == null) return null;
+    final total = max(1, _want.all.length);
+    double w(double a, double b) => (a * _want.ip.length + b * _want.dp.length) / total;
+    final ml = w(ip.ml, dp.ml), ts = w(ip.tess, dp.tess);
+    return (score: max(ml, ts), ml: ml, tess: ts);
+  }
+
+  void _refreshBest() {
+    final all = _regionBest['all'];
+    final sp = _splitScore();
+    final allScore = all?.score ?? -1;
+    if (sp != null && sp.score >= allScore) {
+      best = _build(null, _regionBest['int'], _regionBest['dec']);
+      bestScore = sp.score;
+      bestEngine = _hasTess && sp.tess > sp.ml + _eps ? 'Tesseract' : 'ML Kit';
+    } else if (all != null) {
+      best = _build(all, null, null);
+      bestScore = all.score;
+      bestEngine = _hasTess && all.tess > all.ml + _eps ? 'Tesseract' : 'ML Kit';
+    }
+  }
+
+  // --------------------------------------------------------------- keresés
+
+  bool get _cancelled => _stop;
+
+  /// Kategorikus paraméter: minden értéket kipróbál, a legjobbat (döntetlennél a jelenlegit) tartja meg.
+  Future<void> _cat<T>(String reg, _Cfg cfg, String id, List<T> values, T Function() get, void Function(T) set,
+      String Function(T) label) async {
+    final base = cfg.score;
+    final orig = get();
+    var bestV = orig;
+    var bestS = base;
+    final seen = <String, double>{label(orig): base};
+    for (final v in values) {
+      if (_cancelled) break;
+      if (v == orig) continue;
+      set(v);
+      final e = await _eval(reg, cfg, '$id = ${label(v)}');
+      seen[label(v)] = e.s;
+      if (e.s > bestS + _eps) {
+        bestS = e.s;
+        bestV = v;
+      }
+    }
+    set(bestV);
+    cfg.score = bestS;
+    _noteImpact(reg, id, seen.values, base, bestS, false);
+    notifyListeners();
+  }
+
+  void _noteImpact(String reg, String id, Iterable<double> scores, double base, double chosen, bool removed) {
+    final all = scores.toList();
+    final spread = all.isEmpty ? 0.0 : all.reduce(max) - all.reduce(min);
+    impacts.putIfAbsent(reg, () => {})[id] = {
+      'gain': double.parse((chosen - base).toStringAsFixed(3)),
+      'spread': double.parse(spread.toStringAsFixed(3)),
+      'removed': removed,
+    };
+  }
+
+  /// Egy számérték vonalkeresése: mindkét irányban lépked, amíg nem romlik; a legjobb
+  /// pontszámú értékek tartományának közepére áll be.
+  Future<void> _line(String reg, _Cfg cfg, String id, bool fine) async {
+    final d = _nums[id]!;
+    if (cfg.off.contains(id)) return;
+    if (id == 'threshold' && cfg.binMode != 2) return;
+    final step = fine ? d.fine : d.coarse;
+    final base = cfg.score;
+    final cur = cfg.v[id]!;
+    final seen = <double, double>{cur: base};
+
+    Future<double> at(double x) async {
+      final old = cfg.v[id]!;
+      cfg.v[id] = x;
+      final e = await _eval(reg, cfg, '$id = ${_fmt(x)}');
+      cfg.v[id] = old;
+      return e.s;
+    }
+
+    for (final dir in [1, -1]) {
+      var x = cur;
+      var prev = base;
+      for (var i = 0; i < 6; i++) {
+        if (_cancelled || cfg.score >= 1 - _eps && base >= 1 - _eps) break;
+        x = _snap(x + dir * step, min(step, d.fine));
+        if (x < d.min - _eps || x > d.max + _eps) break;
+        if (seen.containsKey(x)) {
+          prev = seen[x]!;
+          continue;
+        }
+        final s = await at(x);
+        seen[x] = s;
+        if (s < prev - _eps) break; // romlik: ebbe az irányba nem megyünk tovább
+        prev = s;
+        if (s >= 1 - _eps) break;
+      }
+    }
+
+    var maxS = seen.values.reduce(max);
+    final ok = seen.entries.where((e) => e.value >= maxS - _eps).map((e) => e.key).toList()..sort();
+    var chosen = ok.first;
+    if (ok.length > 1) {
+      final mid = _snap((ok.first + ok.last) / 2, d.fine);
+      if (seen.containsKey(mid)) {
+        if (seen[mid]! >= maxS - _eps) chosen = mid;
+      } else if (!_cancelled) {
+        final s = await at(mid);
+        seen[mid] = s;
+        if (s >= maxS - _eps) {
+          chosen = mid;
+          if (s > maxS) maxS = s;
+        }
+      }
+      if (chosen != mid) {
+        chosen = ok.reduce((a, b) => (a - mid).abs() <= (b - mid).abs() ? a : b);
+      }
+    }
+    cfg.v[id] = chosen;
+    cfg.score = seen[chosen] ?? maxS;
+
+    // kikapcsolható lépés: ha nélküle nem rosszabb, kivesszük
+    var removed = false;
+    if (!fine && !_cancelled) {
+      if (d.identity) {
+        if ((chosen - d.init).abs() <= _eps) {
+          cfg.off.add(id); // a semleges érték nem csinál semmit
+          removed = true;
+        }
+      } else if (d.offValue != null && cur != d.offValue) {
+        cfg.off.add(id);
+        final e = await _eval(reg, cfg, '$id kikapcsolva');
+        if (e.s >= cfg.score - _eps) {
+          cfg.score = max(cfg.score, e.s);
+          removed = true;
+        } else {
+          cfg.off.remove(id);
+        }
+      }
+    }
+    _noteImpact(reg, id, seen.values, base, cfg.score, removed);
+  }
+
+  /// Lépcsőzetes keresés a határig, majd felezéssel pontosítva: a 100%-os tartomány széle.
+  Future<double> _extent(String reg, _Cfg cfg, String id, int dir) async {
+    final d = _nums[id]!;
+    final cur = cfg.v[id]!;
+    var lastOk = cur;
+    double? firstBad;
+    var x = cur;
+    for (var i = 0; i < 8; i++) {
+      if (_cancelled) return lastOk;
+      x = x + dir * d.coarse;
+      if (x < d.min - _eps || x > d.max + _eps) break;
+      final old = cfg.v[id]!;
+      cfg.v[id] = x;
+      final e = await _eval(reg, cfg, '$id = ${_fmt(x)} (tartomány)');
+      cfg.v[id] = old;
+      if (e.s >= 1 - _eps) {
+        lastOk = x;
       } else {
-        final tmp = await getTemporaryDirectory();
-        final file = File(p.join(tmp.path, 'tune_${DateTime.now().microsecondsSinceEpoch}.png'));
-        await file.writeAsBytes(png);
-        temps.add(file.path);
-        final runs = await LocalOcr.ocrPath(file.path, start.copyWith(engine: engine));
-        if (runs.isNotEmpty) {
-          raw = runs.first.text.text;
-          digits = LocalOcr.digitsOnly(runs.first.text);
-          err = runs.first.error;
-          ocrMs = runs.first.ms;
-        }
+        firstBad = x;
+        break;
       }
-      final sc = score(digits, w);
-      trials.add({
-        'n': n,
-        'stage': stage,
-        'region': region,
-        'engine': engine,
-        'steps': [for (final s in steps) s.toJson()],
-        'raw': raw,
-        'digits': digits,
-        'want': w,
-        'score': double.parse(sc.toStringAsFixed(3)),
-        'prepMs': prepMs,
-        'ocrMs': ocrMs,
-        if (err != null) 'error': err,
-      });
-      onProgress(n, '$region · $engine · ${(sc * 100).round()}%');
-      return (score: sc, digits: digits);
     }
-
-    // egy tartomány hangolása egy motorral: kiinduló láncok, majd kis lépéses finomítás
-    Future<({List<OcrStep> steps, double score})> tuneRegion(String region, String engine) async {
-      var best = _seeds().first;
-      var bestScore = -1.0;
-      final seen = <String>{};
-      for (final seed in _seeds()) {
-        if (cancelled()) break;
-        seen.add(_key(seed));
-        final r = await eval('seed', region, seed, engine);
-        if (r.score > bestScore) {
-          bestScore = r.score;
-          best = seed;
-        }
-        if (bestScore >= 1.0) break;
-      }
-      var used = 0;
-      var improved = true;
-      while (improved && bestScore < 1.0 && used < maxPerRegionEngine && !cancelled()) {
-        improved = false;
-        for (final nb in _neighbors(best)) {
-          if (cancelled() || used >= maxPerRegionEngine) break;
-          if (!seen.add(_key(nb))) continue;
-          used++;
-          final r = await eval('refine', region, nb, engine);
-          if (r.score > bestScore || (r.score == bestScore && nb.length < best.length)) {
-            best = nb;
-            bestScore = r.score;
-            improved = true;
-            break;
-          }
+    if (firstBad != null) {
+      var a = lastOk, b = firstBad;
+      for (var i = 0; i < 3; i++) {
+        if (_cancelled) break;
+        final mid = _snap((a + b) / 2, d.fine);
+        if (mid == a || mid == b) break;
+        final old = cfg.v[id]!;
+        cfg.v[id] = mid;
+        final e = await _eval(reg, cfg, '$id = ${_fmt(mid)} (tartomány)');
+        cfg.v[id] = old;
+        if (e.s >= 1 - _eps) {
+          a = mid;
+        } else {
+          b = mid;
         }
       }
-      return (steps: best, score: bestScore);
+      lastOk = a;
     }
+    return lastOk;
+  }
 
-    final engines = <String>['mlkit', if (hasTess) 'tesseract'];
-    OcrTuning? bestTuning;
-    var bestTotal = -1.0;
-    final total = want.all.length;
-    final perEngine = <Map<String, dynamic>>[];
+  Future<void> _center(String reg, _Cfg cfg) async {
+    phase = '100% elérve: a paraméterek tartományának közepe';
+    for (final id in _numOrder) {
+      if (_cancelled) return;
+      if (cfg.off.contains(id)) continue;
+      if (id == 'threshold' && cfg.binMode != 2) continue;
+      final d = _nums[id]!;
+      final lo = await _extent(reg, cfg, id, -1);
+      final hi = await _extent(reg, cfg, id, 1);
+      final mid = _snap((lo + hi) / 2, d.fine);
+      final old = cfg.v[id]!;
+      if ((mid - old).abs() > _eps) {
+        cfg.v[id] = mid;
+        final e = await _eval(reg, cfg, '$id = ${_fmt(mid)} (közép: ${_fmt(lo)}–${_fmt(hi)})');
+        if (e.s >= 1 - _eps) {
+          cfg.score = e.s;
+        } else {
+          cfg.v[id] = old;
+          cfg.score = 1;
+        }
+      }
+      final m = impacts.putIfAbsent(reg, () => {}).putIfAbsent(id, () => {});
+      m['plateau'] = [double.parse(lo.toStringAsFixed(2)), double.parse(hi.toStringAsFixed(2))];
+      m['center'] = double.parse(cfg.v[id]!.toStringAsFixed(2));
+      notifyListeners();
+    }
+    if (_cancelled) return;
+    // a középre állított beállítás végső ellenőrzése; ha még 100%-os, ez lesz a legjobb
+    final e = await _eval(reg, cfg, 'végső ellenőrzés (középre állítva)');
+    if (e.s >= 1 - _eps) {
+      _regionBest[reg] = cfg.copy();
+      _refreshBest();
+      notifyListeners();
+    }
+  }
 
+  Future<void> _searchRegion(String reg) async {
+    final cfg = _Cfg.initial(_baseLang, start.psm);
+    phase = 'Kiinduló beállítás (az összes lépéssel)';
+    await _eval(reg, cfg, 'kiinduló: összes lépés');
+    if (_cancelled) return;
+
+    phase = 'Durva keresés';
+    await _cat<String>(reg, cfg, 'csatorna', const ['lum', 'red', 'green', 'blue'], () => cfg.channel,
+        (v) => cfg.channel = v, (v) => OcrStep.channelLabels[v] ?? v);
+    if (_cancelled) return;
+    await _cat<bool>(reg, cfg, 'inverz', const [false, true], () => cfg.invert, (v) => cfg.invert = v,
+        (v) => v ? 'be' : 'ki');
+    if (_cancelled) return;
+    await _cat<int>(reg, cfg, 'binarizálás', const [0, 1, 2], () => cfg.binMode, (v) => cfg.binMode = v,
+        (v) => const ['ki', 'Otsu', 'fix küszöb'][v]);
+    if (_hasTess) {
+      final langs = _langs.where((l) => _langAvail[l] == true).toList();
+      if (langs.length > 1) {
+        await _cat<String>(reg, cfg, 'Tesseract nyelv', langs, () => cfg.tessLang, (v) => cfg.tessLang = v, (v) => v);
+      }
+      await _cat<int>(reg, cfg, 'Tesseract PSM', _psms, () => cfg.psm, (v) => cfg.psm = v, (v) => '$v');
+      await _cat<int>(reg, cfg, 'fehérlista', const [0, 1, 2], () => cfg.wl, (v) => cfg.wl = v,
+          (v) => _whitelists[v].isEmpty ? 'nincs' : _whitelists[v]);
+    }
+    for (final id in _numOrder) {
+      if (_cancelled) return;
+      await _line(reg, cfg, id, false);
+    }
+    if (_cancelled) return;
+
+    // ha még nem 100%: sokkal kisebb lépésekkel finomítunk
+    var round = 0;
+    while (cfg.score < 1 - _eps && round < 2 && !_cancelled) {
+      round++;
+      phase = 'Finomhangolás (kisebb lépések, $round. kör)';
+      final before = cfg.score;
+      for (final id in _numOrder) {
+        if (_cancelled) return;
+        await _line(reg, cfg, id, true);
+      }
+      if (cfg.score <= before + _eps) break;
+    }
+    if (_cancelled) return;
+
+    final rb = _regionBest[reg];
+    if (rb != null && rb.score >= 1 - _eps) {
+      await _center(reg, rb.copy());
+    }
+  }
+
+  Future<void> _init() async {
+    _langs = [for (final l in TesseractService.langs) l.id];
+    _langAvail = {for (final l in _langs) l: await TesseractService.hasLang(l)};
+    _hasTess = _langAvail.values.any((v) => v);
+    _baseLang = _langAvail[start.tessLang] == true ? start.tessLang : _langs.firstWhere((l) => _langAvail[l] == true, orElse: () => start.tessLang);
+    if (!_hasTess) {
+      notes.add('Nincs Tesseract nyelvi adat az appban (assets/tessdata), ezért csak az ML Kit próbálható.');
+    }
+    final sr = await compute(detectSplitSync, SplitArgs(sample, meter.intDigits, meter.decDigits));
+    _split = start.splitMode == 'manual' ? start.splitFrac : sr.frac;
+    _canSplit = meter.decDigits > 0 && meter.intDigits > 0;
+    _splitLog = {'frac': sr.frac, 'source': sr.source, 'strength': sr.strength, 'startMode': start.splitMode};
+  }
+
+  Future<void> _run() async {
+    running = true;
+    finished = false;
+    _stop = false;
+    notifyListeners();
     try {
-      for (final engine in engines) {
-        if (cancelled()) break;
-        if (bestTotal >= 1.0) {
-          notes.add('A(z) $engine nem került sorra: az előző motor már tökéletes eredményt adott.');
-          break;
+      await _init();
+      final regions = <String>[];
+      if (start.splitOn && _canSplit) {
+        regions.addAll(['int', 'dec']);
+      } else {
+        regions.add('all');
+      }
+      for (final r in regions) {
+        if (_cancelled) break;
+        await _searchRegion(r);
+      }
+      // ha a teljes sor nem lett 100%-os, és van értelme, külön keressük az egész és a tizedes részt
+      if (!_cancelled && regions.length == 1 && _canSplit && (_regionBest['all']?.score ?? 0) < 1 - _eps) {
+        notes.add('A teljes sor nem lett 100%-os: külön keresés a fekete egész és a piros tizedes részre.');
+        for (final r in ['int', 'dec']) {
+          if (_cancelled) break;
+          await _searchRegion(r);
         }
-        final whole = await tuneRegion('all', engine);
-        var cand = start.copyWith(
-            engine: engine, steps: whole.steps, decSteps: const [], splitMode: 'off', useOriginal: false);
-        var candScore = whole.score;
-        Map<String, dynamic> splitInfo = {'used': false};
-        if (canSplit && !cancelled() && (start.splitOn || sr.source == 'color' || whole.score < 1.0)) {
-          final ip = await tuneRegion('int', engine);
-          final dp = await tuneRegion('dec', engine);
-          final sScore = (ip.score * want.ip.length + dp.score * want.dp.length) / total;
-          splitInfo = {'used': true, 'intScore': ip.score, 'decScore': dp.score, 'combined': sScore};
-          if (sScore > whole.score) {
-            cand = start.copyWith(
-              engine: engine,
-              steps: ip.steps,
-              decSteps: dp.steps,
-              splitMode: start.splitMode == 'manual' ? 'manual' : 'auto',
-              splitFrac: f,
-              useOriginal: false,
-            );
-            candScore = sScore;
+      }
+      phase = _cancelled ? 'Leállítva' : 'Kész';
+    } catch (e) {
+      notes.add('Hiba a keresés közben: $e');
+      phase = 'Hiba';
+    } finally {
+      _cleanup();
+      running = false;
+      finished = true;
+      notifyListeners();
+    }
+  }
+
+  /// Optimalizálás: lépésenként kivesz egy lépést, és ha nem romlik az eredmény, véglegesen
+  /// elhagyja. A legkisebb hatású lépéssel kezdi.
+  Future<void> _optimize() async {
+    running = true;
+    _stop = false;
+    notifyListeners();
+    try {
+      if (_langs.isEmpty) await _init();
+      phase = 'Optimalizálás: felesleges lépések elhagyása';
+      for (final reg in _regionBest.keys.toList()) {
+        final cfg = _regionBest[reg]!.copy();
+        final order = <String>[
+          for (final id in _numOrder)
+            if (!cfg.off.contains(id) && !(id == 'threshold' && cfg.binMode != 2)) id,
+        ]..sort((a, b) {
+            final sa = (impacts[reg]?[a]?['spread'] as double?) ?? 0;
+            final sb = (impacts[reg]?[b]?['spread'] as double?) ?? 0;
+            return sa.compareTo(sb);
+          });
+        // a kötelező szürke lépésen kívül mindent megpróbálunk kivenni
+        for (final id in order) {
+          if (_cancelled) break;
+          cfg.off.add(id);
+          final e = await _eval(reg, cfg, '$id elhagyva');
+          if (e.s >= _regionBest[reg]!.score - _eps) {
+            _noteImpact(reg, id, [e.s], e.s, e.s, true);
+          } else {
+            cfg.off.remove(id);
+            cfg.score = _regionBest[reg]!.score;
           }
         }
-        perEngine.add({'engine': engine, 'wholeScore': whole.score, 'split': splitInfo, 'chosenScore': candScore});
-        if (candScore > bestTotal) {
-          bestTotal = candScore;
-          bestTuning = cand;
+        if (cfg.binMode != 0 && !_cancelled) {
+          final old = cfg.binMode;
+          cfg.binMode = 0;
+          final e = await _eval(reg, cfg, 'binarizálás elhagyva');
+          if (e.s < _regionBest[reg]!.score - _eps) cfg.binMode = old;
+        }
+        if (cfg.invert && !_cancelled) {
+          cfg.invert = false;
+          final e = await _eval(reg, cfg, 'inverz elhagyva');
+          if (e.s < _regionBest[reg]!.score - _eps) cfg.invert = true;
         }
       }
+      _refreshBest();
+      phase = _cancelled ? 'Optimalizálás leállítva' : 'Optimalizálás kész';
+    } catch (e) {
+      notes.add('Hiba az optimalizálás közben: $e');
+    } finally {
+      _cleanup();
+      running = false;
+      finished = true;
+      notifyListeners();
+    }
+  }
 
-      final best = bestTuning ?? start;
-      // végpróba: a teljes olvasási úton, ahogy az élő olvasás is használja
-      Map<String, dynamic> finalCheck = {};
-      if (bestTuning != null) {
-        final tmp = await getTemporaryDirectory();
-        final file = File(p.join(tmp.path, 'tune_final_${DateTime.now().microsecondsSinceEpoch}.jpg'));
-        await file.writeAsBytes(sample);
-        temps.add(file.path);
-        final r = await LocalOcr.read(file.path, meter, enhance: true, tuning: best);
-        finalCheck = {
-          'value': r.value,
-          'raw': r.raw,
-          'expected': target,
-          'match': r.value != null && (r.value! - target).abs() < 0.5 / pow(10, meter.decDigits),
-          'splitUsed': r.split,
-        };
-      }
-      final exact = bestTotal >= 1.0;
-      final summary = bestTuning == null
-          ? 'A keresés megszakadt, nincs eredmény.'
-          : 'Legjobb pontosság: ${(bestTotal * 100).round()}% (${best.engine}'
-              '${best.splitOn ? ', szétválasztva' : ''}), $n próba. '
-              '${finalCheck['match'] == true ? 'A végpróba is a helyes értéket adta.' : 'A végpróba nem adta vissza pontosan a helyes értéket, lásd a naplót.'}';
-      final log = <String, dynamic>{
+  void _cleanup() {
+    for (final t in _temps) {
+      try {
+        File(t).deleteSync();
+      } catch (_) {}
+    }
+    _temps.clear();
+  }
+
+  /// A teljes napló (JSON-ba írható): minden próba, paraméterek hatása, legjobb beállítás.
+  Map<String, dynamic> buildLog() => {
         'app': 'Óraleolvasó',
         'type': 'ocr-autotune-log',
         'created': DateTime.now().toIso8601String(),
@@ -333,28 +716,19 @@ class OcrAutoTune {
           'decDigits': meter.decDigits,
           'lcd': meter.isLcd,
         },
-        'target': {'value': target, 'digits': want.all, 'int': want.ip, 'dec': want.dp},
+        'target': {'value': target, 'digits': _want.all, 'int': _want.ip, 'dec': _want.dp},
         'sampleBytes': sample.length,
         'startTuning': start.toJson(),
-        'tessdata': langs,
-        'splitDetect': splitLog,
-        'engines': perEngine,
-        'trialCount': n,
-        'trials': trials,
+        'tessdata': _langAvail,
+        'splitDetect': _splitLog,
+        'trialCount': trials,
+        'lastImprovementAtTrial': _lastImproveTrial,
+        'paramImpact': impacts,
+        'trials': [for (final l in lines) l.toJson()],
         'best': best.toJson(),
-        'bestScore': bestTotal,
-        'finalCheck': finalCheck,
+        'bestScore': bestScore,
+        'bestEngine': bestEngine,
         'notes': notes,
-        'summary': summary,
-        'cancelled': cancelled(),
+        'phase': phase,
       };
-      return AutoTuneResult(best, bestTotal, exact, summary, log);
-    } finally {
-      for (final t in temps) {
-        try {
-          File(t).deleteSync();
-        } catch (_) {}
-      }
-    }
-  }
 }
