@@ -36,6 +36,20 @@ class TesseractService {
     }
   }
 
+  /// Diagnosztika: milyen tessdata-jellegű fájlok vannak az app csomagjában.
+  static Future<Map<String, dynamic>> assetInfo() async {
+    try {
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      final all = manifest.listAssets();
+      return {
+        'tessdata': all.where((a) => a.contains('tessdata')).toList(),
+        'assetCount': all.length,
+      };
+    } catch (e) {
+      return {'error': '$e'};
+    }
+  }
+
   /// Felismerés egy képfájlon. A hibát nem nyeli el: a szöveg mellett visszaadja, hogy
   /// a naplóból kiderüljön, miért nem olvas (hiányzó nyelvi adat, rossz paraméter stb.).
   static Future<({OcrText text, String? error})> recognize(

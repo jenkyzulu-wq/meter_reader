@@ -1,3 +1,4 @@
-- Automatikus hangolás újraírva: élő naplóablak (melyik motorral mit próbál, mit olvasott, hány %), a legjobb eddigi pontosság kijelzése, leállítás után / bezáráskor a legjobb beállítás betöltődik
-- Minden próba mindkét offline motorral (ML Kit, Tesseract) fut; kezdéskor az összes lépés bent van, paraméterenként vonalkeresés (a legjobb tartomány közepe, utána befagyasztva), 100% alatt kisebb lépésekkel finomítás, 100%-nál a paraméterek 100%-os tartományának közepére állás
-- Optimalizálás gomb: a legkisebb hatású lépésektől kezdve kivesz minden lépést, amely nélkül nem romlik az eredmény; a napló tartalmazza az egyes paraméterek hatását
+- Az automatikus beállításkeresés addig keres tovább (véletlenszerű, többparaméteres változtatásokkal), amíg legalább 10 különböző 100%-os beállítást nem talál, vagy le nem állítod; a felugró ablak mutatja a számlálót.
+- A feldolgozott kép mindig a képernyő tetejére rögzítve látszik a kézi hangolásnál, az automata ablakban pedig az éppen próbált kép.
+- Megosztás: sablon, mintakép, feldolgozott képek, a kipróbálás naplója és az automatikus keresés naplója is megy e-mailben; az automata ablakból is elérhető.
+- A naplók tartalmazzák az appba csomagolt tessdata fájlok listáját (diagnosztika).

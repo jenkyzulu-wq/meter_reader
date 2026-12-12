@@ -178,6 +178,30 @@ class AutoTuneSession extends ChangeNotifier {
   bool _canSplit = false;
   int _lastImproveTrial = 0;
 
+  /// A legutóbb kipróbált feldolgozott kép (a felugró ablak tetején látszik).
+  Uint8List? lastPng;
+  String lastLabel = '';
+
+  /// Célszám a bővített kereséshez: ennyi különböző 100%-os beállításig keres tovább.
+  static const wantPerfect = 10;
+  final Map<String, Map<String, _Cfg>> _perfect = {};
+  final Set<String> _seen = {};
+  final Random _rnd = Random();
+  Map<String, dynamic> tessAssets = {};
+
+  /// Hány különböző 100%-os beállítás van a tartományonként.
+  Map<String, int> get perfectCounts => {for (final e in _perfect.entries) e.key: e.value.length};
+  /// A felugró ablak számlálója: a 100%-os beállítások száma (felosztott keresésnél a gyengébbik rész).
+  int get perfectMin {
+    if (_regionBest.containsKey('int') || _regionBest.containsKey('dec')) {
+      return min(_perfect['int']?.length ?? 0, _perfect['dec']?.length ?? 0);
+    }
+    return _perfect['all']?.length ?? 0;
+  }
+
+  String _key(_Cfg c) =>
+      '${c.steps().map((e) => '${e.type}:${e.a}:${e.s}').join('|')}#${c.tessLang}#${c.psm}#${c.wl}';
+
   void stop() => _stop = true;
 
   Future<void> startRun() => _task = _run();
@@ -220,6 +244,12 @@ class AutoTuneSession extends ChangeNotifier {
 
   static String _fmt(double x) => x == x.roundToDouble() ? x.toStringAsFixed(0) : x.toStringAsFixed(2);
 
+  static String _regName(String r) => switch (r) {
+        'int' => 'egész rész',
+        'dec' => 'tizedes rész',
+        _ => 'teljes sor',
+      };
+
   String _want_(String r) => switch (r) {
         'int' => _want.ip,
         'dec' => _want.dp,
@@ -240,6 +270,10 @@ class AutoTuneSession extends ChangeNotifier {
     };
     final steps = cfg.steps();
     final png = await compute(runPipelineSync, PipeArgs(sample, steps, x0: x0, x1: x1));
+    if (png.isNotEmpty) {
+      lastPng = png;
+      lastLabel = '${_regName(reg)} · $change';
+    }
     var mlDigits = '';
     String? tessDigits;
     String? tessErr;
@@ -270,6 +304,10 @@ class AutoTuneSession extends ChangeNotifier {
       ..score = s
       ..ml = ml
       ..tess = ts ?? 0;
+
+    final k = _key(cfg);
+    _seen.add(k);
+    if (s >= 1 - _eps) _perfect.putIfAbsent(reg, () => {}).putIfAbsent(k, () => cfg.copy());
 
     // legjobb-e eddig ebben a tartományban? (döntetlennél a kevesebb lépés)
     final rb = _regionBest[reg];
@@ -539,7 +577,96 @@ class AutoTuneSession extends ChangeNotifier {
     }
   }
 
-  Future<void> _searchRegion(String reg) async {
+  /// Bővített keresés: véletlenszerű, 1-3 (néha több) paraméteres változtatások a legjobb és a
+  /// már 100%-os beállításokból, amíg [wantPerfect] különböző 100%-os találat nincs, vagy le
+  /// nem állítják. [limit]: legfeljebb ennyi próba (null = korlátlan).
+  Future<void> _explore(String reg, {int? limit}) async {
+    var n = 0;
+    var misses = 0;
+    while (!_cancelled && (_perfect[reg]?.length ?? 0) < wantPerfect && (limit == null || n < limit)) {
+      final pool = _perfect[reg]?.values.toList() ?? const <_Cfg>[];
+      final rb = _regionBest[reg];
+      if (rb == null) return;
+      final _Cfg cfg;
+      if (pool.isNotEmpty && _rnd.nextDouble() < 0.7) {
+        cfg = pool[_rnd.nextInt(pool.length)].copy();
+      } else {
+        cfg = rb.copy();
+      }
+      final k = _rnd.nextDouble() < 0.12 ? 4 + _rnd.nextInt(3) : 1 + _rnd.nextInt(3);
+      final what = <String>[];
+      for (var i = 0; i < k; i++) {
+        what.add(_mutate(cfg));
+      }
+      final key = _key(cfg);
+      if (_seen.contains(key)) {
+        if (++misses > 60) {
+          // beragadtunk: nagyobb ugrás
+          for (var i = 0; i < 5; i++) {
+            what.add(_mutate(cfg));
+          }
+          misses = 0;
+        }
+        continue;
+      }
+      misses = 0;
+      n++;
+      final got = _perfect[reg]?.length ?? 0;
+      phase = 'Bővített keresés: $got/$wantPerfect db 100%-os beállítás (${_regName(reg)})';
+      await _eval(reg, cfg, what.join(', '));
+    }
+  }
+
+  /// Egy véletlen paraméter módosítása; a változtatás szövegét adja vissza.
+  String _mutate(_Cfg c) {
+    final r = _rnd.nextInt(10);
+    if (r == 0) {
+      c.channel = const ['lum', 'red', 'green', 'blue'][_rnd.nextInt(4)];
+      return 'csatorna = ${OcrStep.channelLabels[c.channel] ?? c.channel}';
+    }
+    if (r == 1) {
+      c.invert = !c.invert;
+      return 'inverz = ${c.invert ? 'be' : 'ki'}';
+    }
+    if (r == 2) {
+      c.binMode = _rnd.nextInt(3);
+      return 'binarizálás = ${const ['ki', 'Otsu', 'fix küszöb'][c.binMode]}';
+    }
+    if (_hasTess && r == 3) {
+      c.psm = _psms[_rnd.nextInt(_psms.length)];
+      return 'PSM = ${c.psm}';
+    }
+    if (_hasTess && r == 4) {
+      c.wl = _rnd.nextInt(_whitelists.length);
+      return 'fehérlista = ${c.wl}';
+    }
+    if (_hasTess && r == 5) {
+      final ok = _langs.where((l) => _langAvail[l] == true).toList();
+      if (ok.isNotEmpty) {
+        c.tessLang = ok[_rnd.nextInt(ok.length)];
+        return 'nyelv = ${c.tessLang}';
+      }
+    }
+    final id = _numOrder[_rnd.nextInt(_numOrder.length)];
+    final d = _nums[id]!;
+    final canOff = d.offValue != null || d.identity;
+    if (c.off.contains(id)) {
+      c.off.remove(id);
+      final x = d.min + _rnd.nextDouble() * (d.max - d.min);
+      c.v[id] = _snap(x, d.fine).clamp(d.min, d.max).toDouble();
+      return '$id be: ${_fmt(c.v[id]!)}';
+    }
+    if (canOff && _rnd.nextDouble() < 0.15) {
+      c.off.add(id);
+      return '$id ki';
+    }
+    final steps = (1 + _rnd.nextInt(3)) * (_rnd.nextBool() ? 1 : -1);
+    final x = (c.v[id]! + steps * d.coarse * (_rnd.nextBool() ? 1 : 0.5)).clamp(d.min, d.max).toDouble();
+    c.v[id] = _snap(x, d.fine).clamp(d.min, d.max).toDouble();
+    return '$id = ${_fmt(c.v[id]!)}';
+  }
+
+  Future<void> _searchRegion(String reg, {bool lastRegion = true}) async {
     final cfg = _Cfg.initial(_baseLang, start.psm);
     phase = 'Kiinduló beállítás (az összes lépéssel)';
     await _eval(reg, cfg, 'kiinduló: összes lépés');
@@ -587,11 +714,17 @@ class AutoTuneSession extends ChangeNotifier {
     if (rb != null && rb.score >= 1 - _eps) {
       await _center(reg, rb.copy());
     }
+    if (_cancelled) return;
+    // legalább 10 különböző 100%-os beállításig tovább keresünk (ha van értelme: az 'all'
+    // tartományban csak korlátozottan, ha utána még jön a külön egész/tizedes keresés)
+    final anyPerfect = (_perfect[reg]?.isNotEmpty ?? false);
+    await _explore(reg, limit: lastRegion || anyPerfect ? null : 80);
   }
 
   Future<void> _init() async {
     _langs = [for (final l in TesseractService.langs) l.id];
     _langAvail = {for (final l in _langs) l: await TesseractService.hasLang(l)};
+    tessAssets = await TesseractService.assetInfo();
     _hasTess = _langAvail.values.any((v) => v);
     _baseLang = _langAvail[start.tessLang] == true ? start.tessLang : _langs.firstWhere((l) => _langAvail[l] == true, orElse: () => start.tessLang);
     if (!_hasTess) {
@@ -618,7 +751,7 @@ class AutoTuneSession extends ChangeNotifier {
       }
       for (final r in regions) {
         if (_cancelled) break;
-        await _searchRegion(r);
+        await _searchRegion(r, lastRegion: !(regions.length == 1 && _canSplit));
       }
       // ha a teljes sor nem lett 100%-os, és van értelme, külön keressük az egész és a tizedes részt
       if (!_cancelled && regions.length == 1 && _canSplit && (_regionBest['all']?.score ?? 0) < 1 - _eps) {
@@ -720,6 +853,22 @@ class AutoTuneSession extends ChangeNotifier {
         'sampleBytes': sample.length,
         'startTuning': start.toJson(),
         'tessdata': _langAvail,
+        'tessdataAssets': tessAssets,
+        'perfectCounts': perfectCounts,
+        'perfectConfigs': {
+          for (final e in _perfect.entries)
+            e.key: [
+              for (final c in e.value.values)
+                {
+                  'steps': [for (final st in c.steps()) st.toJson()],
+                  'tessLang': c.tessLang,
+                  'psm': c.psm,
+                  'whitelist': c.whitelist,
+                  'mlkit': double.parse(c.ml.toStringAsFixed(3)),
+                  'tesseract': double.parse(c.tess.toStringAsFixed(3)),
+                },
+            ],
+        },
         'splitDetect': _splitLog,
         'trialCount': trials,
         'lastImprovementAtTrial': _lastImproveTrial,

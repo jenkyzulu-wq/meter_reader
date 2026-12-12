@@ -53,7 +53,8 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
   String? _result;
   bool? _ok;
   String? _info;
-  Map<String, dynamic>? _log;
+  Map<String, dynamic>? _log; // a Kipróbálás naplója
+  Map<String, dynamic>? _autoLog; // az automatikus keresés naplója
   final Map<String, bool> _langs = {};
 
   @override
@@ -111,6 +112,7 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
       _ok = null;
       _info = null;
       _log = null;
+      _autoLog = null;
       _autoFrac = null;
     });
     unawaited(_detectSplit());
@@ -195,6 +197,7 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
       final trace = <Map<String, dynamic>>[];
       final sw = Stopwatch()..start();
       final r = await LocalOcr.read(path, m, enhance: true, tuning: _t, trace: trace);
+      final assets = await TesseractService.assetInfo();
       final target = _targetValue;
       final match = target != null && r.value != null && (r.value! - target).abs() < 0.5 / _pow10(m.decDigits);
       if (!mounted) return;
@@ -213,6 +216,7 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
           'result': {'value': r.value, 'raw': r.raw, 'split': r.split, 'match': match, 'ms': sw.elapsedMilliseconds},
           'trace': trace,
           'tessdata': _langs,
+          'tessdataAssets': assets,
         };
       });
     } finally {
@@ -246,7 +250,10 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => AutoTuneDialog(session: session),
+      builder: (_) => AutoTuneDialog(
+        session: session,
+        onShare: () => _shareBundle(session.best, autoLog: session.buildLog()),
+      ),
     );
     // bezáráskor a legjobb eddigi beállítás kerül be
     session.stop();
@@ -256,7 +263,7 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
       _busy = false;
       _t = session.best.copyWith(name: _t.name);
       _whitelist.text = _t.whitelist;
-      _log = session.buildLog();
+      _autoLog = session.buildLog();
       _info = 'A legjobb beállítás betöltve: ${(session.bestScore * 100).round()}% '
           '(${session.bestEngine.isEmpty ? '–' : session.bestEngine}), ${session.trials} próba. '
           'Az Alkalmaz gombbal mented, a Megosztás elküldi a naplót.';
@@ -322,26 +329,53 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
 
   // ------------------------------------------------------------ megosztás
 
-  Future<void> _share() async {
+  Future<void> _share() => _shareBundle(_t);
+
+  /// Megosztási csomag: sablon, mintakép, a feldolgozott képek (egész / tizedes), a kipróbálás
+  /// naplója és az automatikus keresés naplója.
+  Future<void> _shareBundle(OcrTuning tuning, {Map<String, dynamic>? autoLog}) async {
     final tmp = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final files = <XFile>[];
     const enc = JsonEncoder.withIndent('  ');
-    final params = File(p.join(tmp.path, 'oraleolvaso_ocr_sablon_$stamp.json'));
-    await params.writeAsString(enc.convert({'type': 'ocr-template', 'tuning': _t.toJson()}));
-    files.add(XFile(params.path, mimeType: 'application/json'));
-    if (_sample != null) {
+    Future<void> addJson(String name, Object data) async {
+      final f = File(p.join(tmp.path, name));
+      await f.writeAsString(enc.convert(data));
+      files.add(XFile(f.path, mimeType: 'application/json'));
+    }
+
+    Future<void> addPng(String name, Uint8List? bytes) async {
+      if (bytes == null || bytes.isEmpty) return;
+      final f = File(p.join(tmp.path, name));
+      await f.writeAsBytes(bytes);
+      files.add(XFile(f.path, mimeType: 'image/png'));
+    }
+
+    await addJson('oraleolvaso_ocr_sablon_$stamp.json', {'type': 'ocr-template', 'tuning': tuning.toJson()});
+    final s = _sample;
+    if (s != null) {
       final img = File(p.join(tmp.path, 'oraleolvaso_minta_$stamp.jpg'));
-      await img.writeAsBytes(_sample!);
+      await img.writeAsBytes(s);
       files.add(XFile(img.path, mimeType: 'image/jpeg'));
+      // a feldolgozott képek teljes felbontáson, az éppen megosztott beállítással
+      try {
+        final decSteps = tuning.decSteps.isEmpty ? tuning.steps : tuning.decSteps;
+        if (tuning.splitOn) {
+          final f = tuning.splitMode == 'manual' ? tuning.splitFrac : (_autoFrac ?? tuning.splitFrac);
+          await addPng('oraleolvaso_feldolgozott_egesz_$stamp.png',
+              await compute(runPipelineSync, PipeArgs(s, tuning.steps, x0: 0, x1: f)));
+          await addPng('oraleolvaso_feldolgozott_tizedes_$stamp.png',
+              await compute(runPipelineSync, PipeArgs(s, decSteps, x0: f, x1: 1)));
+        } else {
+          await addPng('oraleolvaso_feldolgozott_$stamp.png', await compute(runPipelineSync, PipeArgs(s, tuning.steps)));
+        }
+      } catch (_) {}
     }
-    if (_log != null) {
-      final log = File(p.join(tmp.path, 'oraleolvaso_ocr_naplo_$stamp.json'));
-      await log.writeAsString(enc.convert(_log));
-      files.add(XFile(log.path, mimeType: 'application/json'));
-    }
+    if (_log != null) await addJson('oraleolvaso_ocr_kiprobalas_naplo_$stamp.json', _log!);
+    final al = autoLog ?? _autoLog;
+    if (al != null) await addJson('oraleolvaso_ocr_automata_naplo_$stamp.json', al);
     await Share.shareXFiles(files,
-        subject: 'Óraleolvasó OCR hangolás', text: 'OCR beállítások, mintakép és napló');
+        subject: 'Óraleolvasó OCR hangolás', text: 'OCR beállítások, mintakép, feldolgozott képek és naplók');
   }
 
   Future<void> _apply() async {
@@ -366,7 +400,10 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Kép- és OCR-hangolás')),
-      body: ListView(
+      body: Column(children: [
+        if (_sample != null) _dock(theme),
+        Expanded(
+          child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           const Text(
@@ -412,15 +449,6 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
             const SizedBox(height: 4),
             _original(),
             const SizedBox(height: 8),
-            Text(_t.splitOn ? 'Feldolgozott: egész számjegyek' : 'Feldolgozott', style: theme.textTheme.labelMedium),
-            const SizedBox(height: 4),
-            _pic(_prevInt),
-            if (_t.splitOn) ...[
-              const SizedBox(height: 8),
-              Text('Feldolgozott: tizedes számjegyek', style: theme.textTheme.labelMedium),
-              const SizedBox(height: 4),
-              _pic(_prevDec),
-            ],
             const SizedBox(height: 12),
             TextField(
               controller: _target,
@@ -503,6 +531,46 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
           if (_sample != null) ..._editor(theme),
           const SizedBox(height: 32),
         ],
+          ),
+        ),
+      ]),
+    );
+  }
+
+  /// A képernyő tetejére rögzített sáv: a feldolgozott kép mindig látszik, amíg a
+  /// csúszkákat állítod.
+  Widget _dock(ThemeData theme) {
+    return Material(
+      elevation: 3,
+      color: theme.colorScheme.surface,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_t.splitOn ? 'Feldolgozott kép: egész | tizedes' : 'Feldolgozott kép', style: theme.textTheme.labelSmall),
+            const SizedBox(height: 3),
+            if (_t.splitOn)
+              Row(children: [
+                Expanded(flex: 3, child: _pic(_prevInt)),
+                const SizedBox(width: 6),
+                Expanded(flex: 2, child: _pic(_prevDec)),
+              ])
+            else
+              _pic(_prevInt),
+            if (_result != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(children: [
+                  Icon(_ok == null ? Icons.help_outline : (_ok! ? Icons.check_circle : Icons.cancel),
+                      size: 16, color: _ok == null ? null : (_ok! ? Colors.green : theme.colorScheme.error)),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(_result!, style: theme.textTheme.bodySmall, overflow: TextOverflow.ellipsis)),
+                ]),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -655,13 +723,13 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
   }
 
   Widget _pic(Uint8List? bytes) {
-    if (bytes == null) return const SizedBox(height: 40, child: Center(child: Text('…')));
+    if (bytes == null) return const SizedBox(height: 64, child: Center(child: Text('…')));
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: Container(
         color: Colors.grey.shade700,
         width: double.infinity,
-        child: Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true, height: 90),
+        child: Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true, height: 64),
       ),
     );
   }

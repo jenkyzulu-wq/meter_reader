@@ -6,7 +6,9 @@ import '../services/ocr_autotune.dart';
 /// beállítást hagyja meg; az ablak bezárásakor a hívó ezt tölti be.
 class AutoTuneDialog extends StatelessWidget {
   final AutoTuneSession session;
-  const AutoTuneDialog({super.key, required this.session});
+  /// Az eredmény (beállítás, kép, napló) megosztása e-mailben.
+  final Future<void> Function()? onShare;
+  const AutoTuneDialog({super.key, required this.session, this.onShare});
 
   Color _c(BuildContext ctx, double s) {
     if (s >= 1 - 1e-9) return Colors.green;
@@ -54,6 +56,23 @@ class AutoTuneDialog extends StatelessWidget {
                   ]),
                   const SizedBox(height: 6),
                   if (session.running) const LinearProgressIndicator() else const SizedBox(height: 4),
+                  const SizedBox(height: 4),
+                  Text(
+                    '100%-os beállítások: ${session.perfectMin}/${AutoTuneSession.wantPerfect}',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                        color: session.perfectMin >= AutoTuneSession.wantPerfect ? Colors.green : null),
+                  ),
+                  if (session.lastPng != null) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      height: 70,
+                      color: Colors.grey.shade300,
+                      alignment: Alignment.center,
+                      child: Image.memory(session.lastPng!, fit: BoxFit.contain, gaplessPlayback: true),
+                    ),
+                    Text('Éppen próbált kép: ${session.lastLabel}',
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                  ],
                   const SizedBox(height: 8),
                   Expanded(
                     child: lines.isEmpty
@@ -84,6 +103,12 @@ class AutoTuneDialog extends StatelessWidget {
                         label: const Text('Optimalizálás'),
                       ),
                     ],
+                    if (onShare != null)
+                      OutlinedButton.icon(
+                        onPressed: session.lines.isEmpty ? null : onShare,
+                        icon: const Icon(Icons.ios_share),
+                        label: const Text('Megosztás'),
+                      ),
                     FilledButton.tonal(
                       onPressed: () async {
                         session.stop();

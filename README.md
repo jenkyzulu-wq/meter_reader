@@ -267,3 +267,6 @@ csak a lekicsinyített számsor-kép kerül (alapból 1200 képpont). Az AI és 
 - **Kép- és OCR-hangolás**: Beállítások > Felismerés > Kép- és OCR-hangolás (mintakép, kézi és automatikus beállítás).
 - **Tesseract**: a Kép- és OCR-hangolásnál választható motor; a nyelvi adatokat (.traineddata) az assets/tessdata mappába kell tenni, a build.bat legyártja hozzájuk a konfigot.
 - **Felismerés hangolása**: lépéses képfeldolgozási lánc, sablonok, fekete/piros szétválasztás, automatikus hangolás naplóval (Beállítások > Felismerés > Kép- és OCR-hangolás).
+
+### OCR hangolás – kiegészítés
+Az automatikus keresés legalább 10 különböző 100%-os beállításig folytatja (leállításig), a feldolgozott kép rögzítve látszik a képernyő tetején, a megosztás pedig a képeket és mindkét naplót is tartalmazza.
