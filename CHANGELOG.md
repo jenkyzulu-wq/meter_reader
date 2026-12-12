@@ -1,5 +1,14 @@
 # Valtozasok
 
+## v0.6.1 (2026-12-12)
+
+- Kép- és OCR-hangolás újratervezve: lépésenként összeállítható képfeldolgozási lánc (szürke/piros/zöld/kék csatorna, kontrasztnyújtás, kontraszt, fényerő, gamma, inverz, küszöb, Otsu, simítás, átméretezés, keret) átrendezhető lépésekkel; az előnézet a csúszkákkal együtt azonnal frissül
+- Fekete egész és piros tizedes számjegyek szétválasztása (kikapcsolva / automatikus / kézi), külön lánccal és külön felismeréssel; az automatikus határkeresés a piros zóna kezdetét keresi; a kamera képén függőleges jelzés mutatja (kézi módban húzható)
+- Felismerési sablonok: beépített kiinduló sablonok, saját sablon mentése / betöltése / törlése / importálása
+- Tesseract paraméterek (PSM, engedélyezett karakterek, 300 dpi), a hibák már nem tűnnek el: a napló mutatja
+- Automatikus hangolás újraírva: több kiinduló lánc, majd kis lépéses finomítás számjegyenkénti pontozással (az egész és a tizedes rész külön hangolva), részletes JSON napló minden próbával
+- Megosztás: a beállítás (sablon JSON), a mintakép és a napló egy lépésben elküldhető e-mailben vagy menthető
+
 ## v0.6.0 (2026-12-12)
 
 - Névjegy ikon a kezdőlapon, új verzió esetén jelzéssel (indításkor csendes frissítés-keresés)

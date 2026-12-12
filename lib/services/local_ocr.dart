@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:path/path.dart' as p;
@@ -7,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models.dart';
 import 'image_prep.dart';
 import 'ocr_tuning.dart';
+import 'pipeline.dart';
 import 'tesseract_service.dart';
 
 class OcrLine {
@@ -26,7 +31,19 @@ class OcrText {
 class LocalOcrResult {
   final double? value;
   final String raw;
-  LocalOcrResult(this.value, this.raw);
+
+  /// A fekete / piros határ helye a szélesség arányában, ha szétválasztva olvasott.
+  final double? split;
+  LocalOcrResult(this.value, this.raw, {this.split});
+}
+
+/// Egy motor egy felismerése (naplózáshoz és szavazáshoz).
+class EngineRun {
+  final String engine;
+  final OcrText text;
+  final String? error;
+  final int ms;
+  const EngineRun(this.engine, this.text, this.error, this.ms);
 }
 
 /// Gyors, offline felismerés a telefonon (ML Kit). A teljes képről a gyári szám
@@ -166,38 +183,122 @@ class LocalOcr {
     return out;
   }
 
-  /// A kivágott számsor olvasása. [enhance] esetén az eredeti mellett képjavított
-  /// változatokat (kontrasztnyújtás, zöld / piros csatorna, invertált) is felismer,
-  /// és a találatokat számjegyenként szavaztatja. A piros tizedes számjegyek így
-  /// sokkal megbízhatóbban jönnek ki, mint egyetlen szürkeárnyalatos képről.
+  /// Egy képfájl felismerése a beállított motor(ok)kal. Ha a Tesseract nyelvi adata
+  /// hiányzik, az ML Kit olvas helyette (és ez a hibamezőben látszik).
+  static Future<List<EngineRun>> ocrPath(String path, OcrTuning t) async {
+    final out = <EngineRun>[];
+    var engine = t.engine;
+    String? note;
+    if (engine != 'mlkit' && !await TesseractService.hasLang(t.tessLang)) {
+      note = 'A(z) ${t.tessLang} nyelvi adat nincs az appban, ML Kit olvas.';
+      engine = 'mlkit';
+    }
+    if (engine != 'tesseract') {
+      final sw = Stopwatch()..start();
+      final o = await recognize(path);
+      out.add(EngineRun('mlkit', o, note, sw.elapsedMilliseconds));
+    }
+    if (engine != 'mlkit') {
+      final sw = Stopwatch()..start();
+      final r = await TesseractService.recognize(path, t.tessLang, psm: t.psm, whitelist: t.whitelist);
+      out.add(EngineRun('tesseract', r.text, r.error, sw.elapsedMilliseconds));
+    }
+    return out;
+  }
+
+  static String digitsOnly(OcrText o) => o.text.replaceAll(RegExp(r'[^0-9]'), '');
+
+  static OcrText _asText(String digits) =>
+      digits.isEmpty ? OcrText.empty : OcrText(digits, [OcrLine(digits, 0, 0)]);
+
+  static Future<String> _writeTemp(Uint8List bytes, List<String> temps, String ext) async {
+    final tmp = await getTemporaryDirectory();
+    final f = File(p.join(tmp.path, 'ocr_${DateTime.now().microsecondsSinceEpoch}_${temps.length}.$ext'));
+    await f.writeAsBytes(bytes);
+    temps.add(f.path);
+    return f.path;
+  }
+
+  /// Egy képsáv feldolgozása a lépésekkel, majd felismerés. A lépések nélküli,
+  /// teljes szélességű sáv az eredeti kép.
+  static Future<List<EngineRun>> runPart(
+      Uint8List bytes, List<OcrStep> steps, double x0, double x1, OcrTuning t, List<String> temps) async {
+    final png = await compute(runPipelineSync, PipeArgs(bytes, steps, x0: x0, x1: x1));
+    if (png.isEmpty) return const [];
+    return ocrPath(await _writeTemp(png, temps, 'png'), t);
+  }
+
+  /// A kivágott számsor olvasása. [enhance] esetén a beállított lánccal (vagy a régi
+  /// automatikus változatokkal) dolgozik, és az olvasatokat szavaztatja. Szétválasztáskor
+  /// a fekete egész és a piros tizedes számjegyeket külön képfeldolgozással és külön
+  /// felismeréssel olvassa, majd összefűzi.
   static Future<LocalOcrResult> read(String path, Meter? meter,
-      {bool enhance = false, OcrTuning tuning = const OcrTuning()}) async {
+      {bool enhance = false,
+      OcrTuning tuning = const OcrTuning(),
+      List<Map<String, dynamic>>? trace}) async {
     if (!enhance || meter == null) return digitsFrom(await recognize(path), meter);
 
-    final tmp = await getTemporaryDirectory();
-    final stamp = DateTime.now().microsecondsSinceEpoch;
-    final paths = <String>[if (tuning.useOriginal) path];
+    void log(String part, List<EngineRun> runs) {
+      if (trace == null) return;
+      for (final r in runs) {
+        trace.add({
+          'part': part,
+          'engine': r.engine,
+          'raw': r.text.text,
+          'digits': digitsOnly(r.text),
+          'ms': r.ms,
+          if (r.error != null) 'error': r.error,
+        });
+      }
+    }
+
     final temps = <String>[];
+    final voters = <OcrText>[];
+    double? usedSplit;
     try {
-      final variants = await ImagePrep.enhancedVariants(path, tuning);
-      for (var i = 0; i < variants.length; i++) {
-        final f = File(p.join(tmp.path, 'ocr_var_${stamp}_$i.jpg'));
-        await f.writeAsBytes(variants[i]);
-        paths.add(f.path);
-        temps.add(f.path);
-      }
-      var texts = <OcrText>[];
-      var engine = tuning.engine;
-      if (engine != 'mlkit' && !await TesseractService.hasLang(tuning.tessLang)) {
-        engine = 'mlkit'; // nincs letöltött nyelvi adat: ML Kit
-      }
-      if (engine != 'tesseract') texts = await recognizeMany(paths);
-      if (engine != 'mlkit') {
-        for (final pth in paths) {
-          texts.add(await TesseractService.recognize(pth, tuning.tessLang));
+      if (tuning.useOriginal) {
+        final runs = await ocrPath(path, tuning);
+        log('original', runs);
+        for (final r in runs) {
+          voters.add(r.text);
         }
       }
-      return consensus([for (final t in texts) digitsFrom(t, meter)], meter);
+      if (!tuning.usesPipeline) {
+        final variants = await ImagePrep.enhancedVariants(path);
+        for (final v in variants) {
+          final vp = await _writeTemp(v, temps, 'jpg');
+          final runs = await ocrPath(vp, tuning);
+          log('variáns', runs);
+          for (final r in runs) {
+            voters.add(r.text);
+          }
+        }
+      } else {
+        final bytes = await File(path).readAsBytes();
+        if (tuning.splitOn && meter.decDigits > 0) {
+          var f = tuning.splitFrac;
+          if (tuning.splitMode == 'auto') {
+            f = (await compute(detectSplitSync, SplitArgs(bytes, meter.intDigits, meter.decDigits))).frac;
+          }
+          usedSplit = f;
+          final decSteps = tuning.decSteps.isEmpty ? tuning.steps : tuning.decSteps;
+          final ip = await runPart(bytes, tuning.steps, 0, f, tuning, temps);
+          final dp = await runPart(bytes, decSteps, f, 1, tuning, temps);
+          log('egész (0–${f.toStringAsFixed(2)})', ip);
+          log('tizedes (${f.toStringAsFixed(2)}–1)', dp);
+          for (var k = 0; k < min(ip.length, dp.length); k++) {
+            voters.add(_asText(digitsOnly(ip[k].text) + digitsOnly(dp[k].text)));
+          }
+        } else {
+          final runs = await runPart(bytes, tuning.steps, 0, 1, tuning, temps);
+          log('teljes', runs);
+          for (final r in runs) {
+            voters.add(r.text);
+          }
+        }
+      }
+      final c = consensus([for (final t in voters) digitsFrom(t, meter)], meter);
+      return LocalOcrResult(c.value, c.raw, split: usedSplit);
     } finally {
       for (final f in temps) {
         try {

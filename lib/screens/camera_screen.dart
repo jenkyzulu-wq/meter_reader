@@ -64,6 +64,7 @@ class _CameraScreenState extends State<CameraScreen>
   bool _done = false;
   int? _lockedMeterId; // null = automatikus azonosítás
   final List<_Vote> _votes = [];
+  double? _detectedSplit; // az automatikusan talált fekete / piros határ
   String _liveText = 'Tartsd stabilan a számsort a keretben';
 
   /// A keret magassága / szélessége (fektetett téglalap).
@@ -328,6 +329,7 @@ class _CameraScreenState extends State<CameraScreen>
 
     // más órára váltott a felismerés: a korábbi szavazatok érvénytelenek
     if (_votes.isNotEmpty && _votes.last.meterId != meter.id) _clearVotes();
+    if (sample.split != null && mounted) setState(() => _detectedSplit = sample.split);
     final scale = pow(10, meter.decDigits).toInt();
     final units = (sample.value! * scale).round();
     _votes.add(_Vote(meter.id!, units, shot.path, crop));
@@ -436,6 +438,47 @@ class _CameraScreenState extends State<CameraScreen>
     if (x != null && mounted) Navigator.pop(context, CaptureResult(x.path, null));
   }
 
+  /// Függőleges jelzés a kereten belül: a fekete egész és a piros tizedes számjegyek határa.
+  /// Automatikus módban az épp észlelt helyet mutatja, kézi módban húzással a tizedesvesszőre állítható.
+  List<Widget> _splitMarker(BuildContext ctx, Rect rect, Size size) {
+    final app = context.read<AppState>();
+    final t = app.settings.ocrTuning;
+    if (!t.splitOn) return const [];
+    final manual = t.splitMode == 'manual';
+    final frac = (manual ? t.splitFrac : (_detectedSplit ?? t.splitFrac)).clamp(0.02, 0.98).toDouble();
+    final x = rect.left + rect.width * frac;
+    return [
+      Positioned(
+        left: x - 18,
+        top: rect.top - 6,
+        width: 36,
+        height: rect.height + 12,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragUpdate: manual
+              ? (d) {
+                  _clearVotes();
+                  final nf = ((x + d.delta.dx - rect.left) / rect.width).clamp(0.05, 0.95).toDouble();
+                  setState(() {
+                    app.settings.ocrTuning = t.copyWith(splitFrac: nf);
+                  });
+                }
+              : null,
+          onHorizontalDragEnd: manual ? (_) => app.saveSettings() : null,
+          child: Center(
+            child: Container(
+              width: manual ? 4 : 2,
+              decoration: BoxDecoration(
+                color: manual ? Colors.amberAccent : Colors.amberAccent.withValues(alpha: 0.8),
+                boxShadow: const [BoxShadow(blurRadius: 4, color: Colors.black87)],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
   Widget _preview(CameraController c) {
     return AspectRatio(
       aspectRatio: 1 / c.value.aspectRatio,
@@ -459,6 +502,7 @@ class _CameraScreenState extends State<CameraScreen>
                   ),
                 ),
               ),
+              ..._splitMarker(ctx, rect, size),
               Positioned(
                 left: 0,
                 right: 0,

@@ -1,125 +1,229 @@
-/// A felismerés előtti képjavítás beállításai (lásd Beállítások > Kép- és OCR-hangolás).
+/// Egy lépés a felismerés előtti képfeldolgozási láncban.
+class OcrStep {
+  /// gray | stretch | contrast | brightness | gamma | invert | threshold | otsu | blur | scale | pad
+  final String type;
+
+  /// A lépés fő paramétere (típusfüggő, lásd [meta]).
+  final double a;
+
+  /// Szöveges paraméter: gray = lum|red|green|blue, pad = auto|white|black.
+  final String s;
+  const OcrStep(this.type, {this.a = 0, this.s = ''});
+
+  static const meta = <String, StepMeta>{
+    'gray': StepMeta('Szürkeárnyalat', null, null, null, 'lum'),
+    'stretch': StepMeta('Automatikus kontrasztnyújtás', 0, 20, 1, ''),
+    'contrast': StepMeta('Kontraszt', 0.5, 3.0, 1.4, ''),
+    'brightness': StepMeta('Fényerő', -100, 100, 0, ''),
+    'gamma': StepMeta('Gamma', 0.4, 2.5, 1.0, ''),
+    'invert': StepMeta('Inverz', null, null, null, ''),
+    'threshold': StepMeta('Fekete-fehér küszöb', 1, 254, 128, ''),
+    'otsu': StepMeta('Automatikus küszöb (Otsu)', null, null, null, ''),
+    'blur': StepMeta('Simítás', 1, 4, 1, ''),
+    'scale': StepMeta('Átméretezés magasságra (px)', 24, 200, 80, ''),
+    'pad': StepMeta('Keret hozzáadása (px)', 0, 60, 24, 'auto'),
+  };
+
+  static const channelLabels = {'lum': 'szürke', 'red': 'piros', 'green': 'zöld', 'blue': 'kék'};
+
+  factory OcrStep.fresh(String type) {
+    final m = meta[type]!;
+    return OcrStep(type, a: m.def ?? 0, s: m.defS);
+  }
+
+  OcrStep copyWith({double? a, String? s}) => OcrStep(type, a: a ?? this.a, s: s ?? this.s);
+
+  String get label {
+    final m = meta[type];
+    final base = m?.label ?? type;
+    return switch (type) {
+      'gray' => '$base (${channelLabels[s] ?? s})',
+      'stretch' => '$base (${a.round()}%)',
+      'contrast' || 'gamma' => '$base ${a.toStringAsFixed(2)}',
+      'brightness' || 'threshold' || 'scale' || 'pad' || 'blur' =>
+        '$base ${a.round()}${type == 'pad' ? ' ($s)' : ''}',
+      _ => base,
+    };
+  }
+
+  Map<String, dynamic> toJson() => {'t': type, if (a != 0) 'a': a, if (s.isNotEmpty) 's': s};
+
+  static OcrStep? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final t = j['t'];
+    if (t is! String || !meta.containsKey(t)) return null;
+    return OcrStep(t, a: (j['a'] as num?)?.toDouble() ?? 0, s: (j['s'] as String?) ?? '');
+  }
+}
+
+class StepMeta {
+  final String label;
+  final double? min;
+  final double? max;
+  final double? def;
+  final String defS;
+  const StepMeta(this.label, this.min, this.max, this.def, this.defS);
+  bool get hasValue => min != null;
+}
+
+/// A felismerés teljes beállítása: képfeldolgozási lépések, szétválasztás a fekete
+/// egész és a piros tizedes számjegyek között, felismerő motor és paraméterei.
 ///
-/// Az alapértékekkel a korábbi viselkedés marad: automatikus kontrasztnyújtás, és
-/// az eredeti mellett négy képváltozat (szürke, zöld, fordított zöld, piros) szavaztatása.
+/// Ha nincs egyetlen lépés sem és a szétválasztás ki van kapcsolva, a korábbi
+/// viselkedés marad: az eredeti mellett négy automatikus képváltozat szavaztatása.
 class OcrTuning {
-  /// 'multi' = mind a négy változat; 'lum' | 'green' | 'greenInv' | 'red' = csak az adott csatorna.
-  final String channel;
+  /// Sablon neve (üres = névtelen).
+  final String name;
 
-  /// -100..100, a kontrasztnyújtás után hozzáadva.
-  final int brightness;
+  /// Lépések az egész képre, vagy szétválasztáskor az egész (fekete) számjegyekre.
+  final List<OcrStep> steps;
 
-  /// 0.5..3.0, a középszürke (128) körül.
-  final double contrast;
+  /// Lépések a tizedes (piros) számjegyekre; üresen a [steps] érvényes.
+  final List<OcrStep> decSteps;
 
-  /// 0.5..2.5 (1 = változatlan); 1 felett világosabb középtónusok.
-  final double gamma;
+  /// off | auto | manual
+  final String splitMode;
 
-  /// 0 = ki, 1..254 = fekete-fehér küszöb.
-  final int threshold;
+  /// A határ helye a kivágás szélességének arányában (kézi módban).
+  final double splitFrac;
 
-  /// 2-98%-os automatikus kontrasztnyújtás.
-  final bool autoStretch;
-
-  /// Fordított kép (sötét alapon világos számjegyek).
-  final bool invert;
-
-  /// Felismerő motor: 'mlkit' | 'tesseract' | 'both' (mindkettő szavaz).
+  /// Felismerő motor: 'mlkit' | 'tesseract' | 'both'.
   final String engine;
 
   /// Tesseract nyelvi adat: 'eng' | 'ssd' | 'letsgodigital'.
   final String tessLang;
 
+  /// Tesseract oldalszegmentálási mód (7 = egy sor, 8 = egy szó, 13 = nyers sor).
+  final int psm;
+
+  /// Tesseract karakter-fehérlista.
+  final String whitelist;
+
   /// Az eredeti (javítatlan) kivágás is részt vesz a szavazásban.
   final bool useOriginal;
 
   const OcrTuning({
-    this.channel = 'multi',
-    this.brightness = 0,
-    this.contrast = 1.0,
-    this.gamma = 1.0,
-    this.threshold = 0,
-    this.autoStretch = true,
-    this.invert = false,
+    this.name = '',
+    this.steps = const [],
+    this.decSteps = const [],
+    this.splitMode = 'off',
+    this.splitFrac = 0.7,
     this.engine = 'mlkit',
     this.tessLang = 'eng',
+    this.psm = 7,
+    this.whitelist = '0123456789.,',
     this.useOriginal = true,
   });
 
-  static const channels = ['multi', 'lum', 'green', 'greenInv', 'red'];
-
-  static String channelLabel(String c) => switch (c) {
-        'lum' => 'Szürke',
-        'green' => 'Zöld csatorna',
-        'greenInv' => 'Zöld, fordított',
-        'red' => 'Piros csatorna',
-        _ => 'Mind (szavazás)',
-      };
+  bool get usesPipeline => steps.isNotEmpty || decSteps.isNotEmpty || splitMode != 'off';
+  bool get splitOn => splitMode != 'off';
 
   bool get isDefault =>
-      channel == 'multi' &&
-      brightness == 0 &&
-      contrast == 1.0 &&
-      gamma == 1.0 &&
-      threshold == 0 &&
-      autoStretch &&
-      !invert &&
-      engine == 'mlkit' &&
-      tessLang == 'eng' &&
-      useOriginal;
+      !usesPipeline && engine == 'mlkit' && tessLang == 'eng' && psm == 7 && useOriginal;
 
   OcrTuning copyWith({
-    String? channel,
-    int? brightness,
-    double? contrast,
-    double? gamma,
-    int? threshold,
-    bool? autoStretch,
-    bool? invert,
+    String? name,
+    List<OcrStep>? steps,
+    List<OcrStep>? decSteps,
+    String? splitMode,
+    double? splitFrac,
     String? engine,
     String? tessLang,
+    int? psm,
+    String? whitelist,
     bool? useOriginal,
   }) =>
       OcrTuning(
-        channel: channel ?? this.channel,
-        brightness: brightness ?? this.brightness,
-        contrast: contrast ?? this.contrast,
-        gamma: gamma ?? this.gamma,
-        threshold: threshold ?? this.threshold,
-        autoStretch: autoStretch ?? this.autoStretch,
-        invert: invert ?? this.invert,
+        name: name ?? this.name,
+        steps: steps ?? this.steps,
+        decSteps: decSteps ?? this.decSteps,
+        splitMode: splitMode ?? this.splitMode,
+        splitFrac: splitFrac ?? this.splitFrac,
         engine: engine ?? this.engine,
         tessLang: tessLang ?? this.tessLang,
+        psm: psm ?? this.psm,
+        whitelist: whitelist ?? this.whitelist,
         useOriginal: useOriginal ?? this.useOriginal,
       );
 
   Map<String, dynamic> toJson() => {
-        'channel': channel,
-        'brightness': brightness,
-        'contrast': contrast,
-        'gamma': gamma,
-        'threshold': threshold,
-        'autoStretch': autoStretch,
-        'invert': invert,
+        'name': name,
+        'steps': [for (final s in steps) s.toJson()],
+        'decSteps': [for (final s in decSteps) s.toJson()],
+        'splitMode': splitMode,
+        'splitFrac': splitFrac,
         'engine': engine,
         'tessLang': tessLang,
+        'psm': psm,
+        'whitelist': whitelist,
         'useOriginal': useOriginal,
       };
 
+  static List<OcrStep> _steps(Object? j) {
+    if (j is! List) return const [];
+    return j.map(OcrStep.fromJson).whereType<OcrStep>().toList();
+  }
+
   factory OcrTuning.fromJson(Object? j) {
     if (j is! Map) return const OcrTuning();
-    final ch = j['channel'] as String?;
+    final sm = j['splitMode'];
     return OcrTuning(
-      channel: channels.contains(ch) ? ch! : 'multi',
-      brightness: ((j['brightness'] as num?)?.toInt() ?? 0).clamp(-100, 100).toInt(),
-      contrast: ((j['contrast'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 3.0).toDouble(),
-      gamma: ((j['gamma'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 2.5).toDouble(),
-      threshold: ((j['threshold'] as num?)?.toInt() ?? 0).clamp(0, 254).toInt(),
-      autoStretch: (j['autoStretch'] as bool?) ?? true,
-      invert: (j['invert'] as bool?) ?? false,
+      name: (j['name'] as String?) ?? '',
+      steps: _steps(j['steps']),
+      decSteps: _steps(j['decSteps']),
+      splitMode: const ['off', 'auto', 'manual'].contains(sm) ? sm as String : 'off',
+      splitFrac: ((j['splitFrac'] as num?)?.toDouble() ?? 0.7).clamp(0.05, 0.95).toDouble(),
       engine: const ['mlkit', 'tesseract', 'both'].contains(j['engine']) ? j['engine'] as String : 'mlkit',
       tessLang: const ['eng', 'ssd', 'letsgodigital'].contains(j['tessLang']) ? j['tessLang'] as String : 'eng',
+      psm: ((j['psm'] as num?)?.toInt() ?? 7).clamp(3, 13).toInt(),
+      whitelist: (j['whitelist'] as String?) ?? '0123456789.,',
       useOriginal: (j['useOriginal'] as bool?) ?? true,
     );
   }
+
+  /// Beépített kiinduló sablonok.
+  static List<OcrTuning> get builtIns => [
+        const OcrTuning(name: 'Alap (régi, többváltozatos)'),
+        OcrTuning(
+          name: 'Tesseract-barát (szürke, nagyítás, keret)',
+          engine: 'tesseract',
+          useOriginal: false,
+          steps: [
+            OcrStep.fresh('gray'),
+            OcrStep.fresh('stretch'),
+            OcrStep.fresh('scale'),
+            OcrStep.fresh('pad'),
+          ],
+        ),
+        OcrTuning(
+          name: 'Fekete alapon fehér számok',
+          engine: 'both',
+          useOriginal: false,
+          steps: [
+            OcrStep.fresh('gray'),
+            OcrStep.fresh('stretch'),
+            OcrStep.fresh('invert'),
+            OcrStep.fresh('scale'),
+            OcrStep.fresh('pad'),
+          ],
+        ),
+        OcrTuning(
+          name: 'Fekete egész + piros tizedes (szétválasztva)',
+          engine: 'both',
+          useOriginal: false,
+          splitMode: 'auto',
+          steps: [
+            OcrStep.fresh('gray'),
+            OcrStep.fresh('stretch'),
+            OcrStep.fresh('scale'),
+            OcrStep.fresh('pad'),
+          ],
+          decSteps: [
+            const OcrStep('gray', s: 'green'),
+            OcrStep.fresh('stretch'),
+            OcrStep.fresh('scale'),
+            OcrStep.fresh('pad'),
+          ],
+        ),
+      ];
 }

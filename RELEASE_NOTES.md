@@ -1,5 +1,6 @@
-- Névjegy ikon a kezdőlapon, új verzió esetén jelzéssel (indításkor csendes frissítés-keresés)
-- Új diagramok minden órához: fix havi oszlopdiagram (hónaponként a fogyasztás, utolsó 12 hónap) és egy választható hónap teljes lefutása elsimított görbével (napi vagy halmozott nézet)
-- Képjavítás: Inverz kapcsoló a hangoló képernyőn (fekete alapon fehér számjegyekhez)
-- Tesseract felismerő motor (ML Kit mellett, vagy együtt szavaztatva): a Kép- és OCR-hangolás képernyőn választható, a nyelvi adatot (általános, hétszegmenses, LCD digitális) az app egyszer letölti a telefonra, utána offline működik
-- Kamera: expozíció-korrekció (EV) beállítás a rövidebb záridőhöz / kevesebb elmosódáshoz
+- Kép- és OCR-hangolás újratervezve: lépésenként összeállítható képfeldolgozási lánc (szürke/piros/zöld/kék csatorna, kontrasztnyújtás, kontraszt, fényerő, gamma, inverz, küszöb, Otsu, simítás, átméretezés, keret) átrendezhető lépésekkel; az előnézet a csúszkákkal együtt azonnal frissül
+- Fekete egész és piros tizedes számjegyek szétválasztása (kikapcsolva / automatikus / kézi), külön lánccal és külön felismeréssel; az automatikus határkeresés a piros zóna kezdetét keresi; a kamera képén függőleges jelzés mutatja (kézi módban húzható)
+- Felismerési sablonok: beépített kiinduló sablonok, saját sablon mentése / betöltése / törlése / importálása
+- Tesseract paraméterek (PSM, engedélyezett karakterek, 300 dpi), a hibák már nem tűnnek el: a napló mutatja
+- Automatikus hangolás újraírva: több kiinduló lánc, majd kis lépéses finomítás számjegyenkénti pontozással (az egész és a tizedes rész külön hangolva), részletes JSON napló minden próbával
+- Megosztás: a beállítás (sablon JSON), a mintakép és a napló egy lépésben elküldhető e-mailben vagy menthető

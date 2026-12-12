@@ -265,4 +265,5 @@ csak a lekicsinyített számsor-kép kerül (alapból 1200 képpont). Az AI és 
 
 - **Élő leolvasás**: a beolvasás addig folytatódik, amíg elég azonos olvasat nincs; az utolsó számjegy ingadozását eltűri.
 - **Kép- és OCR-hangolás**: Beállítások > Felismerés > Kép- és OCR-hangolás (mintakép, kézi és automatikus beállítás).
-- **Tesseract**: a Kép- és OCR-hangolásnál választható motor; a nyelvi adatot az app tölti le (GitHub), nem része a csomagnak.
+- **Tesseract**: a Kép- és OCR-hangolásnál választható motor; a nyelvi adatokat (.traineddata) az assets/tessdata mappába kell tenni, a build.bat legyártja hozzájuk a konfigot.
+- **Felismerés hangolása**: lépéses képfeldolgozási lánc, sablonok, fekete/piros szétválasztás, automatikus hangolás naplóval (Beállítások > Felismerés > Kép- és OCR-hangolás).

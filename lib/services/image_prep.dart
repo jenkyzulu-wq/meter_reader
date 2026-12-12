@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
-import 'ocr_tuning.dart';
 
 /// A kép egy téglalapja a kép méretéhez viszonyított törtekkel (0..1).
 class CropFraction {
@@ -149,18 +148,9 @@ PreparedImages? prepareImagesSync(PrepareArgs a) {
 
 /// Offline felismerést segítő képváltozatok a kivágott számsorból (isolate-ban fut):
 /// szürkeárnyalat, illetve a zöld és a piros csatorna, mindegyik automatikus
-/// kontrasztnyújtással. A piros számjegyek vagy piros háttér így sötétednek / világosodnak
-/// a fekete-fehérhez képest, ami a sima szürkeárnyalatnál elmosódik. A zöld csatorna
-/// invertált változata a piros hátteres, fehér számjegyeket adja sötét-világos formában.
-class EnhanceArgs {
-  final Uint8List bytes;
-  final OcrTuning tuning;
-  const EnhanceArgs(this.bytes, this.tuning);
-}
-
-List<Uint8List> enhanceVariantsSync(EnhanceArgs args) {
-  final bytes = args.bytes;
-  final t = args.tuning;
+/// kontrasztnyújtással. A zöld csatorna invertált változata a piros hátteres, fehér
+/// számjegyeket adja sötét-világos formában. (A beállítható lánc a pipeline.dart-ban van.)
+List<Uint8List> enhanceVariantsSync(Uint8List bytes) {
   var im = img.decodeImage(bytes);
   if (im == null) return const [];
   if (im.height < 160) {
@@ -186,7 +176,6 @@ List<Uint8List> enhanceVariantsSync(EnhanceArgs args) {
   }
 
   Uint8List encode(Uint8List ch, {bool invert = false}) {
-    // 2% / 98% percentilis közötti nyújtás
     final hist = List<int>.filled(256, 0);
     for (final v in ch) {
       hist[v]++;
@@ -204,55 +193,31 @@ List<Uint8List> enhanceVariantsSync(EnhanceArgs args) {
       acc += hist[hi];
       hi--;
     }
-    if (hi - lo < 20 || !t.autoStretch) {
+    if (hi - lo < 20) {
       lo = 0;
       hi = 255;
     }
     final scale = 255.0 / (hi - lo);
-    // a hangolható lépések (gamma, kontraszt, fényerő, küszöb) 256 elemű táblából
-    final lut = Uint8List(256);
-    for (var v = 0; v < 256; v++) {
-      var x = ((v - lo) * scale).clamp(0.0, 255.0).toDouble();
-      if (invert != t.invert) x = 255 - x;
-      if (t.gamma != 1.0) x = 255.0 * pow(x / 255.0, 1.0 / t.gamma);
-      x = (x - 128) * t.contrast + 128 + t.brightness * 2.55;
-      var o = x.round().clamp(0, 255).toInt();
-      if (t.threshold > 0) o = o >= t.threshold ? 255 : 0;
-      lut[v] = o;
-    }
     final out = img.Image(width: w, height: h);
     var k = 0;
     for (var y = 0; y < h; y++) {
       for (var x = 0; x < w; x++) {
-        final v = lut[ch[k++]];
+        var v = ((ch[k++] - lo) * scale).round().clamp(0, 255).toInt();
+        if (invert) v = 255 - v;
         out.setPixelRgb(x, y, v, v, v);
       }
     }
     return Uint8List.fromList(img.encodeJpg(out, quality: 92));
   }
 
-  return switch (t.channel) {
-    'lum' => [encode(lum)],
-    'green' => [encode(g)],
-    'greenInv' => [encode(g, invert: true)],
-    'red' => [encode(r)],
-    _ => [encode(lum), encode(g), encode(g, invert: true), encode(r)],
-  };
+  return [encode(lum), encode(g), encode(g, invert: true), encode(r)];
 }
 
 class ImagePrep {
   /// A kivágott számsor képjavított változatai (lásd [enhanceVariantsSync]).
-  static Future<List<Uint8List>> enhancedVariants(String path,
-      [OcrTuning tuning = const OcrTuning()]) async {
+  static Future<List<Uint8List>> enhancedVariants(String path) async {
     final bytes = await File(path).readAsBytes();
-    return compute(enhanceVariantsSync, EnhanceArgs(bytes, tuning));
-  }
-
-  /// Egyetlen javított képváltozat bájtokból (előnézethez / hangoláshoz).
-  static Future<Uint8List?> tunedPreview(Uint8List bytes, OcrTuning tuning) async {
-    final t = tuning.channel == 'multi' ? tuning.copyWith(channel: 'lum') : tuning;
-    final out = await compute(enhanceVariantsSync, EnhanceArgs(bytes, t));
-    return out.isEmpty ? null : out.first;
+    return compute(enhanceVariantsSync, bytes);
   }
 
   static Future<PreparedImages?> prepare(String path,

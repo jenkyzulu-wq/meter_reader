@@ -33,7 +33,11 @@ class LiveSample {
 
   /// Az élesség-ellenőrzés elutasította a mintát (nem történt felismerés).
   final bool blurry;
-  const LiveSample(this.meterId, this.value, this.raw, {this.sharpness, this.brightness, this.blurry = false});
+
+  /// A fekete / piros határ helye (a kivágás szélességének aránya), ha szétválasztva olvasott.
+  final double? split;
+  const LiveSample(this.meterId, this.value, this.raw,
+      {this.sharpness, this.brightness, this.blurry = false, this.split});
 }
 
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
@@ -503,7 +507,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final local = await LocalOcr.read(cropFile.path, meter,
               enhance: settings.enhanceOcr, tuning: settings.ocrTuning);
     final fixed = await _applyLearned(meter, local.value);
-    return LiveSample(meter.id, fixed.value, local.raw, sharpness: sharp, brightness: bright);
+    return LiveSample(meter.id, fixed.value, local.raw,
+        sharpness: sharp, brightness: bright, split: local.split);
   }
 
   Future<void> assignMeter(Reading r, int? meterId) async {

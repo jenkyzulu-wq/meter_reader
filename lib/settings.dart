@@ -106,6 +106,7 @@ class Settings {
   int liveIntervalMs; // szünet két élő mintavétel között
   bool enhanceOcr; // képjavított, többváltozatos offline felismerés
   OcrTuning ocrTuning; // a képjavítás hangolt paraméterei
+  List<OcrTuning> ocrTemplates; // mentett felismerési sablonok
   bool liveTolerant; // élő olvasás: az utolsó számjegy ingadozását eltűri
   bool showSummary; // statisztikai összefoglaló ablak sikeres mentés után
   int chartReadDays; // a mérőállás diagram időszaka
@@ -157,6 +158,7 @@ class Settings {
     this.weatherPlace = '',
     this.enhanceOcr = true,
     this.ocrTuning = const OcrTuning(),
+    this.ocrTemplates = const [],
     this.liveTolerant = true,
     this.feedbackVibrate = true,
     this.feedbackBeep = true,
@@ -220,6 +222,7 @@ class Settings {
         'weatherPlace': weatherPlace,
         'enhanceOcr': enhanceOcr,
         'ocrTuning': ocrTuning.toJson(),
+        'ocrTemplates': [for (final t in ocrTemplates) t.toJson()],
         'liveTolerant': liveTolerant,
         'feedbackVibrate': feedbackVibrate,
         'feedbackBeep': feedbackBeep,
@@ -266,6 +269,9 @@ class Settings {
         liveIntervalMs: ((j['liveIntervalMs'] as num?)?.toInt() ?? 300).clamp(0, 5000).toInt(),
         enhanceOcr: (j['enhanceOcr'] as bool?) ?? true,
         ocrTuning: OcrTuning.fromJson(j['ocrTuning']),
+        ocrTemplates: j['ocrTemplates'] is List
+            ? [for (final e in j['ocrTemplates'] as List) OcrTuning.fromJson(e)]
+            : <OcrTuning>[],
         liveTolerant: (j['liveTolerant'] as bool?) ?? true,
         showSummary: (j['showSummary'] as bool?) ?? true,
         chartReadDays: ((j['chartReadDays'] as num?)?.toInt() ?? 30).clamp(1, 36500).toInt(),
