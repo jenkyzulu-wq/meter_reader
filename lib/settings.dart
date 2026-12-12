@@ -98,6 +98,7 @@ class Settings {
   bool sharpOnly; // élő mintavételnél csak éles képet fogad el
   int sharpMin; // az élesség alsó határa (lásd ImagePrep.measureSharpness)
   String torchMode; // off | auto | on
+  double exposureEv; // expozíció-korrekció (EV), negatív = gyorsabb zársebesség
   String camResolution; // medium | high | veryHigh | ultraHigh | max
   int storeMaxSide; // a mentett kép hosszabb oldala (képpont)
   bool learnDigits; // tanulás a kézi javításokból
@@ -143,6 +144,7 @@ class Settings {
     this.liveIntervalMs = 300,
     this.p1IntervalSec = 5,
     this.learnDigits = true,
+    this.exposureEv = 0,
     this.camResolution = 'ultraHigh',
     this.storeMaxSide = 1200,
     this.sharpOnly = true,
@@ -206,6 +208,7 @@ class Settings {
         'p1IntervalSec': p1IntervalSec,
         'learnDigits': learnDigits,
         'camResolution': camResolution,
+        'exposureEv': exposureEv,
         'storeMaxSide': storeMaxSide,
         'sharpOnly': sharpOnly,
         'sharpMin': sharpMin,
@@ -249,6 +252,7 @@ class Settings {
         sharpOnly: (j['sharpOnly'] as bool?) ?? true,
         sharpMin: ((j['sharpMin'] as num?)?.toInt() ?? 150).clamp(0, 1000).toInt(),
         torchMode: ['off', 'auto', 'on'].contains(j['torchMode']) ? j['torchMode'] as String : 'off',
+        exposureEv: ((j['exposureEv'] as num?)?.toDouble() ?? 0).clamp(-4.0, 4.0).toDouble(),
         camResolution: ['medium', 'high', 'veryHigh', 'ultraHigh', 'max'].contains(j['camResolution'])
             ? j['camResolution'] as String
             : 'ultraHigh',

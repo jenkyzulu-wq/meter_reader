@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../widgets/comparison_card.dart';
+import '../widgets/month_charts.dart';
 import '../widgets/readings_table.dart';
 import '../app_state.dart';
 import '../format.dart';
@@ -340,6 +341,14 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
                 : const Center(child: Text('Még nincs elég adat')),
           ),
           const SizedBox(height: 16),
+
+          // --- Fix havi diagram és egy kiválasztható hónap lefutása ---
+          if (stats.hasData) ...[
+            MonthlyBarsCard(meter: meter, stats: stats),
+            const SizedBox(height: 8),
+            SmoothMonthCard(meter: meter, stats: stats),
+            const SizedBox(height: 16),
+          ],
 
           // --- Összehasonlítás a tavalyi időszakkal ---
           ComparisonCard(meter: meter, stats: stats),

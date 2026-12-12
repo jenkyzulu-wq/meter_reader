@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models.dart';
 import 'image_prep.dart';
 import 'ocr_tuning.dart';
+import 'tesseract_service.dart';
 
 class OcrLine {
   final String text;
@@ -185,7 +186,17 @@ class LocalOcr {
         paths.add(f.path);
         temps.add(f.path);
       }
-      final texts = await recognizeMany(paths);
+      var texts = <OcrText>[];
+      var engine = tuning.engine;
+      if (engine != 'mlkit' && !await TesseractService.hasLang(tuning.tessLang)) {
+        engine = 'mlkit'; // nincs letöltött nyelvi adat: ML Kit
+      }
+      if (engine != 'tesseract') texts = await recognizeMany(paths);
+      if (engine != 'mlkit') {
+        for (final pth in paths) {
+          texts.add(await TesseractService.recognize(pth, tuning.tessLang));
+        }
+      }
       return consensus([for (final t in texts) digitsFrom(t, meter)], meter);
     } finally {
       for (final f in temps) {

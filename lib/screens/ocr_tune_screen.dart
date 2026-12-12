@@ -13,6 +13,7 @@ import '../models.dart';
 import '../services/image_prep.dart';
 import '../services/local_ocr.dart';
 import '../services/ocr_tuning.dart';
+import '../services/tesseract_service.dart';
 import 'camera_screen.dart';
 
 /// Kép- és OCR-hangolás: egy mintaképen kézzel vagy automatikusan beállítható a
@@ -41,6 +42,8 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
   String? _result;
   bool? _ok;
   String? _autoInfo;
+  bool? _hasLang;
+  String? _dlInfo;
 
   @override
   void initState() {
@@ -48,6 +51,29 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
     final app = context.read<AppState>();
     _t = app.settings.ocrTuning;
     if (app.meters.isNotEmpty) _meterId = app.meters.first.id;
+    unawaited(_checkLang());
+  }
+
+  Future<void> _checkLang() async {
+    final has = await TesseractService.hasLang(_t.tessLang);
+    if (mounted) setState(() => _hasLang = has);
+  }
+
+  Future<void> _download() async {
+    setState(() {
+      _busy = true;
+      _dlInfo = 'Letöltés…';
+    });
+    try {
+      await TesseractService.download(_t.tessLang);
+      _dlInfo = 'A nyelvi adat letöltve.';
+    } catch (e) {
+      _dlInfo = '$e';
+    }
+    if (mounted) {
+      setState(() => _busy = false);
+      await _checkLang();
+    }
   }
 
   @override
@@ -225,7 +251,8 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
       setState(() {
         _busy = false;
         _autoInfo = 'Egyik beállítás sem adta a beírt értéket. Próbálj élesebb, jobban '
-            'megvilágított mintaképet, vagy ellenőrizd a beírt értéket és az órát.';
+            'megvilágított mintaképet, kapcsold át az Inverz kapcsolót (fekete alapú óránál), '
+            'vagy ellenőrizd a beírt értéket.';
       });
       return;
     }
@@ -416,6 +443,61 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
               ),
             if (_autoInfo != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_autoInfo!)),
             const Divider(height: 32),
+            Text('Felismerő motor', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'mlkit', label: Text('ML Kit')),
+                ButtonSegment(value: 'tesseract', label: Text('Tesseract')),
+                ButtonSegment(value: 'both', label: Text('Mindkettő')),
+              ],
+              selected: {_t.engine},
+              onSelectionChanged: _busy ? null : (v) => _change(_t.copyWith(engine: v.first)),
+            ),
+            if (_t.engine != 'mlkit') ...[
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: _t.tessLang,
+                decoration: const InputDecoration(labelText: 'Tesseract nyelvi adat'),
+                items: [
+                  for (final l in TesseractService.langs)
+                    DropdownMenuItem(value: l.id, child: Text(l.label)),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (v) {
+                        if (v == null) return;
+                        _change(_t.copyWith(tessLang: v));
+                        unawaited(_checkLang());
+                      },
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Icon(_hasLang == true ? Icons.check_circle : Icons.cloud_download_outlined,
+                      size: 18, color: _hasLang == true ? Colors.green : null),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(_hasLang == true
+                        ? 'A nyelvi adat a telefonon van.'
+                        : 'Az első használathoz le kell tölteni (néhány MB, utána offline működik). '
+                            'Addig az ML Kit olvas.'),
+                  ),
+                ],
+              ),
+              if (_hasLang != true)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _busy ? null : _download,
+                    icon: const Icon(Icons.download),
+                    label: const Text('Nyelvi adat letöltése'),
+                  ),
+                ),
+              if (_dlInfo != null) Text(_dlInfo!, style: theme.textTheme.bodySmall),
+              const Text('A Tesseract lassabb az ML Kitnél; "Mindkettő" esetén mindkét motor szavaz.'),
+            ],
+            const Divider(height: 32),
             Text('Kézi beállítás', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             Wrap(
@@ -443,6 +525,13 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
               title: const Text('Automatikus kontrasztnyújtás'),
               value: _t.autoStretch,
               onChanged: _busy ? null : (v) => _change(_t.copyWith(autoStretch: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Inverz (fekete alapon fehér számok)'),
+              subtitle: const Text('Megfordítja a javított kép világos és sötét részeit.'),
+              value: _t.invert,
+              onChanged: _busy ? null : (v) => _change(_t.copyWith(invert: v)),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,

@@ -285,6 +285,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'de egy mintavétel tovább tart. A felismerés a kivágott számsort az eredeti felbontásban kapja. '
                 'A beállítás a kamera következő megnyitásakor lép életbe.'),
           ),
+          Text('Expozíció-korrekció: ${s.exposureEv > 0 ? '+' : ''}${s.exposureEv.toStringAsFixed(1).replaceAll('.', ',')} EV'),
+          Slider(
+            min: -3,
+            max: 3,
+            divisions: 12,
+            label: s.exposureEv.toStringAsFixed(1),
+            value: s.exposureEv.clamp(-3.0, 3.0).toDouble(),
+            onChanged: (v) => setState(() => s.exposureEv = v),
+            onChangeEnd: (_) => app.saveSettings(),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+                'Az ISO-t és a záridőt az Android kamera-API nem engedi közvetlenül állítani, ez az '
+                'egyetlen közvetett szabályozás: a negatív érték sötétebb képet és rövidebb záridőt '
+                'ad, így a mozgó számjegyek kevésbé mosódnak el (gyenge fényben viszont zajosabb lesz). '
+                'A kamera következő megnyitásakor lép életbe.'),
+          ),
           DropdownButtonFormField<int>(
             value: [600, 800, 1200, 1600, 2000].contains(s.storeMaxSide) ? s.storeMaxSide : 1200,
             decoration: const InputDecoration(labelText: 'Mentett kép mérete'),

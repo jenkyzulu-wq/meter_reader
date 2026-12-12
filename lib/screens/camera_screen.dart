@@ -143,6 +143,15 @@ class _CameraScreenState extends State<CameraScreen>
       try {
         await c.setFocusMode(FocusMode.auto);
       } catch (_) {}
+      try {
+        // negatív korrekció: sötétebb kép, rövidebb záridő, kevésbé mosódik el a mozgó számjegy
+        final ev = context.read<AppState>().settings.exposureEv;
+        if (ev != 0) {
+          final lo = await c.getMinExposureOffset();
+          final hi = await c.getMaxExposureOffset();
+          await c.setExposureOffset(ev.clamp(lo, hi).toDouble());
+        }
+      } catch (_) {}
       setState(() {
         _controller = c;
         _torch = false;

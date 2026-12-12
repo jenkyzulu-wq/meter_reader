@@ -213,7 +213,7 @@ List<Uint8List> enhanceVariantsSync(EnhanceArgs args) {
     final lut = Uint8List(256);
     for (var v = 0; v < 256; v++) {
       var x = ((v - lo) * scale).clamp(0.0, 255.0).toDouble();
-      if (invert) x = 255 - x;
+      if (invert != t.invert) x = 255 - x;
       if (t.gamma != 1.0) x = 255.0 * pow(x / 255.0, 1.0 / t.gamma);
       x = (x - 128) * t.contrast + 128 + t.brightness * 2.55;
       var o = x.round().clamp(0, 255).toInt();
